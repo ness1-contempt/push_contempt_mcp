@@ -56,6 +56,13 @@ Nomi dei tool, parametri e chiavi dei risultati sono in italiano: sono l'interfa
 cambiano. Descrizioni e messaggi sono in inglese; l'assistente parla all'utente nella sua lingua.
 L'interfaccia del plugin segue la lingua di WordPress.
 
+## Skill
+
+La cartella [`skills/`](skills/) contiene skill di Claude Code che insegnano all'assistente i
+flussi di lavoro (caricare prodotti, ispirazione dai concorrenti, pubblicazione e categorie) con
+le loro regole. Si installano con `uv run push_contempt_mcp_install_skills` (vedi
+[`skills/README.md`](skills/README.md)).
+
 ## Versioni
 
 Il server e il [plugin push_contempt](https://github.com/ness1-contempt/push_contempt) hanno **lo stesso numero di

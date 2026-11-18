@@ -128,6 +128,16 @@ The `<absolute-path-to-push_contempt_mcp>` is written in your system's format,
 e.g. `C:\Users\name\push_contempt_mcp` on Windows or
 `/home/name/push_contempt_mcp` on macOS/Linux.
 
+## 4b. Install the skills (Claude Code)
+
+The skills teach the assistant the workflows and their rules:
+
+```sh
+uv run push_contempt_mcp_install_skills
+```
+
+Restart Claude Code afterwards (and run it again after every `git pull`).
+
 ## 5. Check
 
 Ask the AI assistant to check the products below the stock threshold or the

@@ -54,6 +54,13 @@ stable interface and do not change. Descriptions and messages are in English; th
 assistant talks to the user in the user's language. The plugin's interface follows
 the WordPress language.
 
+## Skills
+
+The [`skills/`](skills/) folder contains Claude Code skills that teach the assistant the
+workflows (uploading products, competitor inspiration, publishing and categories) with their
+rules. Install them with `uv run push_contempt_mcp_install_skills` (see
+[`skills/README.md`](skills/README.md)).
+
 ## Versions
 
 The server and the [push_contempt plugin](https://github.com/ness1-contempt/push_contempt) have **the same version

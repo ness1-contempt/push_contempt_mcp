@@ -127,6 +127,16 @@ Il `<percorso-assoluto-a-push_contempt_mcp>` va scritto nel formato del
 proprio sistema, es. `C:\Utenti\nome\push_contempt_mcp` su Windows o
 `/home/nome/push_contempt_mcp` su macOS/Linux.
 
+## 4b. Installare le skill (Claude Code)
+
+Le skill insegnano all'assistente i flussi di lavoro e le loro regole:
+
+```sh
+uv run push_contempt_mcp_install_skills
+```
+
+Poi riavvia Claude Code (e ripeti il comando dopo ogni `git pull`).
+
 ## 5. Verifica
 
 Chiedi all'assistente AI di controllare le scorte sotto soglia o lo stato

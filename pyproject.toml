@@ -14,6 +14,7 @@ dependencies = [
 
 [project.scripts]
 push_contempt_mcp = "push_contempt_mcp:main"
+push_contempt_mcp_install_skills = "push_contempt_mcp.installa_skill:main"
 
 [build-system]
 requires = ["uv_build>=0.12.22,<0.13.0"]
