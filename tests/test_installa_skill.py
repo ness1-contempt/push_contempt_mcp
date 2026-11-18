@@ -7,8 +7,12 @@ def test_le_skill_del_repo_hanno_frontmatter_valido():
     skill = installa_skill.skill_disponibili()
     assert {p.name for p in skill} >= {
         "upload-products",
+        "optimize-product-seo",
         "competitor-inspiration",
+        "improve-product-content",
+        "write-blog-articles",
         "publish-and-organize",
+        "shop-checkup",
     }
     for cartella in skill:
         testo = (cartella / "SKILL.md").read_text(encoding="utf-8")

@@ -57,7 +57,7 @@ the WordPress language.
 ## Skills
 
 The [`skills/`](skills/) folder contains Claude Code skills that teach the assistant the
-workflows (uploading products, competitor inspiration, publishing and categories) with their
+workflows (products, SEO, competitors, content, blog, publishing and categories, shop overview and prices) with their
 rules. Install them with `uv run push_contempt_mcp_install_skills` (see
 [`skills/README.md`](skills/README.md)).
 

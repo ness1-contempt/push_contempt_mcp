@@ -8,8 +8,12 @@ order of the steps and the rules it must not skip. Each folder is one skill (`SK
 | Skill | When it is used |
 |---|---|
 | `upload-products` | uploading products from a local folder (categories from folders, products with variations, drafts) |
+| `optimize-product-seo` | Yoast SEO title, meta description and keyphrase of products and categories, variable products, undo |
 | `competitor-inspiration` | analyzing a competitor's site and rewriting SEO texts inspired by it (score, user's choices, similarity check) |
+| `improve-product-content` | descriptions, outgoing and internal links, image ALT texts, undo |
+| `write-blog-articles` | blog brief, plan approved by the user, AEO/GEO rules, verified facts, drafts only |
 | `publish-and-organize` | publishing drafts, creating and moving categories (preview + explicit yes) |
+| `shop-checkup` | stock, sales, catalog health, orders; bulk and single price changes |
 
 **Install** (from the server folder, again after every `git pull`):
 

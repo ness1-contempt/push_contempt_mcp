@@ -59,7 +59,7 @@ L'interfaccia del plugin segue la lingua di WordPress.
 ## Skill
 
 La cartella [`skills/`](skills/) contiene skill di Claude Code che insegnano all'assistente i
-flussi di lavoro (caricare prodotti, ispirazione dai concorrenti, pubblicazione e categorie) con
+flussi di lavoro (prodotti, SEO, concorrenti, contenuti, blog, pubblicazione e categorie, panoramica del negozio e prezzi) con
 le loro regole. Si installano con `uv run push_contempt_mcp_install_skills` (vedi
 [`skills/README.md`](skills/README.md)).
 
