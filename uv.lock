@@ -589,7 +589,7 @@ wheels = [
 
 [[package]]
 name = "push-contempt-mcp"
-version = "0.1.21"
+version = "2.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "mcp", extra = ["cli"] },
