@@ -99,13 +99,13 @@ def test_un_sito_scadente_prende_un_punteggio_basso_con_le_prove():
     assert aree["meta_description"]["punteggio"] == 0
     assert aree["dati_strutturati"]["punteggio"] <= 1
     evidenze = {c["criterio"]: c["evidenza"] for a in aree.values() for c in a["criteri"]}
-    assert evidenze["meta description utile"].startswith(
-        "meta description con testo proprio: 0 su 6"
+    assert evidenze["useful meta description"].startswith(
+        "meta descriptions with own text: 0 out of 6"
     )
-    assert "home: nessuna" in evidenze["meta description utile"]
-    assert evidenze["titoli diversi fra loro"] == "titoli distinti: 1 su 6"
-    assert evidenze["sitemap"] == "nessuna sitemap trovata"
-    assert evidenze["immagini con testo alternativo"] == "immagini senza ALT: 24 su 24"
+    assert "home: none" in evidenze["useful meta description"]
+    assert evidenze["titles different from each other"] == "distinct titles: 1 out of 6"
+    assert evidenze["sitemap"] == "no sitemap found"
+    assert evidenze["images with alternative text"] == "images without ALT: 24 out of 24"
 
 
 def test_si_puo_essere_bravi_su_un_area_e_scarsi_sulle_altre():
@@ -141,11 +141,11 @@ def test_meta_incollata_dalla_scheda_pesa_sul_punteggio():
     evidenze = {c["criterio"]: c["evidenza"] for c in meta["criteri"]}
     # presente ma inutile: non vale come meta description, e non guadagna credito per
     # lunghezza o unicita'
-    assert evidenze["meta description utile"] == (
-        "meta description con testo proprio: 0 su 6 (6 presenti, 6 scheda incollata; "
-        "la formula vale 0.5)"
+    assert evidenze["useful meta description"] == (
+        "meta descriptions with own text: 0 out of 6 (6 present, 6 pasted product sheet; "
+        "the formula is worth 0.5)"
     )
-    assert [c["criterio"] for c in meta["criteri"]] == ["meta description utile"]
+    assert [c["criterio"] for c in meta["criteri"]] == ["useful meta description"]
     assert meta["punteggio"] == 0
 
 
@@ -158,7 +158,7 @@ def test_aree_senza_dati_non_hanno_punteggio_e_non_contano_nel_totale():
     assert risultato["aree"]["contenuto"] == {
         "punteggio": None,
         "criteri": [],
-        "nota": "Non misurabile con i dati raccolti.",
+        "nota": "Not measurable with the data collected.",
     }
     assert risultato["punteggio"] is None  # una sola pagina: campione troppo piccolo
 
@@ -174,7 +174,7 @@ def test_pagine_salvate_non_penalizzate_per_sitemap_e_https_non_verificabili():
 
 def test_senza_pagine_il_punteggio_e_zero_senza_errori():
     risultato = valuta([], True, True)
-    assert risultato["punteggio"] is None and risultato["affidabilita"] == "bassa"
+    assert risultato["punteggio"] is None and risultato["affidabilita"] == "low"
     assert all(a["punteggio"] is None or a["punteggio"] >= 0 for a in risultato["aree"].values())
 
 
@@ -199,7 +199,7 @@ def test_scheda_organizzata_si_misura_su_righe_etichetta_valore_tabelle_o_testo(
         pagine = [pagina("prodotto", i, **{**base, **campi}) for i in range(4)]
         contenuto = valuta(pagine, True, True)["aree"]["contenuto"]
         return next(
-            c for c in contenuto["criteri"] if c["criterio"] == "scheda organizzata o ricca"
+            c for c in contenuto["criteri"] if c["criterio"] == "organized or rich product sheet"
         )
 
     assert organizzata()["valore"] == 0  # poco testo, niente righe, niente tabella
@@ -218,15 +218,15 @@ def test_l_area_tecnica_pesa_meno_perche_e_di_serie_sulle_piattaforme():
 def test_campione_troppo_piccolo_non_da_il_punteggio_complessivo_ma_le_aree_restano():
     solo_home = valuta([pagina("home", 0)], True, True)
     assert solo_home["punteggio"] is None
-    assert solo_home["affidabilita"] == "bassa"
-    assert "nessuna scheda prodotto o categoria" in solo_home["significato"]
+    assert solo_home["affidabilita"] == "low"
+    assert "no product or category page" in solo_home["significato"]
     assert solo_home["aree"]["titoli"]["punteggio"] is not None  # le aree si vedono comunque
 
     quattro = valuta([pagina("home", 0), *[pagina("prodotto", i) for i in range(1, 4)]], True, True)
-    assert quattro["punteggio"] is None and "ne servono almeno 5" in quattro["significato"]
+    assert quattro["punteggio"] is None and "at least 5 are needed" in quattro["significato"]
 
     cinque = valuta([pagina("home", 0), *[pagina("prodotto", i) for i in range(1, 5)]], True, True)
-    assert isinstance(cinque["punteggio"], int) and cinque["affidabilita"] == "adeguata"
+    assert isinstance(cinque["punteggio"], int) and cinque["affidabilita"] == "adequate"
 
     solo_home_molte = valuta([pagina("home", i) for i in range(8)], True, True)
     assert solo_home_molte["punteggio"] is None  # tante pagine, ma nessuna scheda
@@ -269,9 +269,9 @@ def test_alt_mancante_il_tetto_riporta_misura_e_scaglioni():
     area = _tetto_alt(40)
     (tetto,) = area["tetti"]
 
-    assert tetto["misura"] == "immagini senza ALT: 40 su 100 (40%)"
-    assert "oltre il 15%: max 8" in tetto["regola"] and "oltre il 75%: max 3" in tetto["regola"]
-    assert tetto["effetto"].startswith("abbassa il voto da ")
+    assert tetto["misura"] == "images without ALT: 40 out of 100 (40%)"
+    assert "over 15%: max 8" in tetto["regola"] and "over 75%: max 3" in tetto["regola"]
+    assert tetto["effetto"].startswith("lowers the score from ")
     assert area["punteggio_prima_dei_tetti"] > 6  # senza il tetto sarebbe piu' alto
 
 
@@ -303,7 +303,7 @@ def test_il_tetto_non_alza_mai_un_voto_gia_basso():
 
     assert area["punteggio"] < 6  # gia' sotto il limite del tetto
     assert all(t["scatta"] for t in area["tetti"])  # 100% senza ALT: scatta l'ultimo scaglione
-    assert all(t["effetto"].startswith("nessun effetto") for t in area["tetti"])
+    assert all(t["effetto"].startswith("no effect") for t in area["tetti"])
     assert "punteggio_prima_dei_tetti" not in area
 
 
@@ -316,8 +316,8 @@ def test_h3_senza_h2_su_piu_della_meta_delle_pagine_limita_le_intestazioni_a_6()
     assert area["punteggio"] == 6
     [tetto] = area["tetti"]
     assert tetto["scatta"] is True
-    assert tetto["misura"] == "pagine con H3 ma senza H2: 6 su 10"
-    assert "salto nella gerarchia" in tetto["regola"]
+    assert tetto["misura"] == "pages with H3 but no H2: 6 out of 10"
+    assert "skip in the heading hierarchy" in tetto["regola"]
 
 
 def test_h3_senza_h2_su_meta_esatta_delle_pagine_non_fa_scattare_il_tetto():
@@ -333,7 +333,7 @@ def test_senza_h3_nessun_tetto_sulla_gerarchia_anche_senza_h2():
     pagine = [pagina("prodotto", i, n_h3=0, h2=[]) for i in range(10)]  # nessun H3: niente salto
     area = _intestazioni(pagine)
     assert area["tetti"][0]["scatta"] is False
-    assert area["tetti"][0]["misura"] == "pagine con H3 ma senza H2: 0 su 10"
+    assert area["tetti"][0]["misura"] == "pages with H3 but no H2: 0 out of 10"
 
 
 def test_i_tetti_pesano_sul_punteggio_complessivo():
@@ -357,7 +357,7 @@ def _con_meta(titolo, meta, i=0):
 
 def _credito_meta(pagine):
     area = valuta(pagine, True, True)["aree"]["meta_description"]
-    utile = next(c for c in area["criteri"] if c["criterio"] == "meta description utile")
+    utile = next(c for c in area["criteri"] if c["criterio"] == "useful meta description")
     return utile["valore"], utile["evidenza"]
 
 
@@ -373,7 +373,7 @@ def test_meta_che_ripete_solo_il_titolo_non_vale_niente():
     ]
     valore, evidenza = _credito_meta(pagine)
     assert valore == 0
-    assert "6 solo il titolo" in evidenza
+    assert "6 title only" in evidenza
 
 
 def test_titolo_piu_frase_generica_vale_mezzo_credito():
@@ -388,7 +388,7 @@ def test_titolo_piu_frase_generica_vale_mezzo_credito():
     ]
     valore, evidenza = _credito_meta(pagine)
     assert valore == 0.5
-    assert "6 titolo piu' frase generica" in evidenza
+    assert "6 title plus generic phrase" in evidenza
 
 
 def test_frase_fissa_uguale_su_piu_della_meta_delle_pagine_non_vale_niente():
@@ -397,7 +397,7 @@ def test_frase_fissa_uguale_su_piu_della_meta_delle_pagine_non_vale_niente():
     pagine = [_con_meta(f"APPLE iPhone {i} | Negozio", fissa, i) for i in range(8)]
     pagine += [_con_meta(f"Pagina {i} | Negozio", _meta_propria(i), 100 + i) for i in range(4)]
     valore, evidenza = _credito_meta(pagine)
-    assert "8 frase fissa" in evidenza
+    assert "8 fixed phrase" in evidenza
     assert valore == pytest.approx(4 / 12, abs=0.01)  # solo le 4 pagine con testo proprio valgono
 
 
@@ -428,7 +428,7 @@ def test_stessa_frase_su_poche_categorie_vale_mezzo_credito():
     ]
     pagine += [_con_meta(f"Prodotto {i} | Negozio", _meta_propria(i), 10 + i) for i in range(8)]
     valore, evidenza = _credito_meta(pagine)
-    assert "3 titolo piu' frase generica" in evidenza
+    assert "3 title plus generic phrase" in evidenza
     assert valore == pytest.approx((8 + 3 * 0.5) / 11, abs=0.01)
 
 
@@ -447,7 +447,7 @@ def test_la_pagina_iniziale_di_una_sezione_conta_come_categoria():
         for i, tipo in enumerate(tipi)
     ]
     pagine += [_con_meta(f"Prodotto {i} | Negozio", _meta_propria(i), 10 + i) for i in range(8)]
-    assert "3 titolo piu' frase generica" in _credito_meta(pagine)[1]
+    assert "3 title plus generic phrase" in _credito_meta(pagine)[1]
 
 
 def test_due_categorie_con_la_stessa_frase_non_bastano():
@@ -473,11 +473,11 @@ def test_poche_meta_utili_pesano_meno_su_lunghezza_e_unicita():
     pagine += [_con_meta(f"Pagina {i} | Negozio", _meta_propria(i), 100 + i) for i in range(2)]
     area = valuta(pagine, True, True)["aree"]["meta_description"]
     pesi = {c["criterio"]: c["peso"] for c in area["criteri"]}
-    assert pesi["meta description utile"] == 3
-    assert pesi["lunghezza adatta"] == pytest.approx(0.4)
-    assert pesi["diversa da pagina a pagina"] == pytest.approx(0.4)
+    assert pesi["useful meta description"] == 3
+    assert pesi["suitable length"] == pytest.approx(0.4)
+    assert pesi["different from page to page"] == pytest.approx(0.4)
     evidenze = {c["criterio"]: c["evidenza"] for c in area["criteri"]}
-    assert "peso ridotto a 0.4" in evidenze["lunghezza adatta"]
+    assert "weight reduced to 0.4" in evidenze["suitable length"]
 
 
 def test_con_cinque_meta_utili_il_peso_e_pieno():
@@ -493,7 +493,7 @@ def test_con_cinque_meta_utili_il_peso_e_pieno():
 def _valore_h1(h1_per_pagina):
     pagine = [pagina("prodotto", i, h1=h1) for i, h1 in enumerate(h1_per_pagina)]
     area = valuta(pagine, True, True)["aree"]["intestazioni"]
-    criterio = next(c for c in area["criteri"] if c["criterio"] == "un solo H1 per pagina")
+    criterio = next(c for c in area["criteri"] if c["criterio"] == "a single H1 per page")
     return criterio["valore"], criterio["evidenza"]
 
 
@@ -512,5 +512,6 @@ def test_h1_misti_media_e_evidenza():
     valore, evidenza = _valore_h1([["A"], ["B", "B"], ["C", "D"], []])
     assert valore == pytest.approx((1.0 + 0.6 + 0.3 + 0) / 4, abs=0.01)
     assert evidenza == (
-        "pagine con un solo H1: 1 su 4; piu' H1 uguali: 1; piu' H1 diversi: 1; nessun H1: 1"
+        "pages with a single H1: 1 out of 4; several identical H1s: 1; "
+        "several different H1s: 1; no H1: 1"
     )

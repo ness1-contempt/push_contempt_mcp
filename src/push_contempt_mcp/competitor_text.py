@@ -1,17 +1,16 @@
-"""Analisi del testo delle pagine di un sito: formule ripetute su tutto il sito,
-vocabolario, segnali di stile e di intenzione. Solo funzioni pure (nessuna
-rete), usate da competitor_seo.py.
+"""Analysis of the text of a site's pages: phrases repeated across the whole site,
+vocabulary, style and intent signals. Pure functions only (no network), used by
+competitor_seo.py.
 
-Il codice estrae quello che si puo' misurare (parole e coppie di parole
-ricorrenti, quanto spesso compaiono inviti all'acquisto o rassicurazioni,
-quanto sono tecniche le descrizioni, tono, lunghezza delle frasi). Il
-giudizio su intenzione e modo di descrivere i prodotti lo da' l'assistente AI
-leggendo i brevi estratti: qui non c'e' nessuna AI.
+The code extracts what can be measured (recurring words and word pairs, how often
+calls to buy or reassurances appear, how technical the descriptions are, tone,
+sentence length). The judgement on intent and on the way products are described is
+given by the AI assistant reading the short excerpts: there is no AI here.
 
-Le formule che si ripetono identiche su meta' delle pagine sono il template
-del sito (menu, avvisi, spedizioni, "aggiungi al carrello"): vengono tolte da
-estratti e vocabolario, che cosi' descrivono i contenuti veri dei prodotti, e
-riportate a parte come "messaggi ripetuti".
+Phrases that repeat identically on half of the pages are the site's template
+(menu, notices, shipping, "add to cart"): they are removed from excerpts and
+vocabulary, which thus describe the real content of the products, and reported
+separately as "repeated messages".
 """
 
 import math
@@ -41,8 +40,8 @@ _RE_TOKEN = re.compile(r"[a-zàèéìòù0-9][a-zàèéìòù0-9+\-]+")
 _RE_SEGMENTO = re.compile(r"[.!?;:\n|•·()\[\]]+")
 _RE_FRASE = re.compile(r"[.!?]+(?:\s|$)")
 
-# Elenchi di formule, in italiano e inglese: volutamente corti e di uso comune.
-# Contano quanto spesso compaiono, non decidono da soli l'intenzione.
+# Phrase lists, in Italian and English: deliberately short and in common use.
+# They count how often they appear, they do not decide the intent on their own.
 _SEGNALI = {
     "inviti_all_azione": (
         r"\b(?:acquista\w*|compra\w*|ordina\w*|aggiungi al carrello|scopri\w*|prenota\w*"
@@ -74,9 +73,9 @@ _RE_IMPORTO = re.compile(r"(?:[€$£]\s?\d[\d.,]*|\d[\d.,]*\s?(?:€|(?:eur|eur
 
 
 def _norm(testo: str) -> str:
-    """Testo in minuscolo, con gli spazi ridotti e gli importi in valuta sostituiti da
-    "€#": cosi' "Prezzo di listino €16,50" e "Prezzo di listino €19,90" risultano
-    lo stesso blocco (etichetta del sito) e non due contenuti diversi."""
+    """Text in lowercase, with whitespace collapsed and currency amounts replaced by
+    "€#": so "List price €16.50" and "List price €19.90" come out as
+    the same block (a site label) and not two different contents."""
     return " ".join(_RE_IMPORTO.sub("€#", testo.lower()).split())
 
 
@@ -86,11 +85,11 @@ def _termine_valido(token: str) -> bool:
     return len(token) >= 3 or (any(c.isdigit() for c in token) and any(c.isalpha() for c in token))
 
 
-# --- template del sito -------------------------------------------------------
+# --- site template -----------------------------------------------------------
 
 
-# "ETICHETTA: valore" (es. "CONDIZIONI: 9/10"): un campo della scheda, anche se il
-# valore si ripete su molti prodotti. Non e' template.
+# "LABEL: value" (e.g. "CONDITION: 9/10"): a product-sheet field, even if the
+# value repeats on many products. It is not template.
 _RE_ETICHETTA_VALORE = re.compile(r"^[^:]{2,40}:\s*\S.{0,40}$")
 
 
@@ -99,10 +98,10 @@ def _e_campo_della_scheda(blocco: str) -> bool:
 
 
 def blocchi_ripetuti(blocchi_per_pagina: list[list[str]]) -> dict[str, int]:
-    """Blocchi di testo identici presenti in almeno meta' delle pagine (e in non
-    meno di 3): il template del sito. Con meno di 4 pagine non si decide:
-    nessun blocco e' considerato ripetuto. Restituisce blocco normalizzato ->
-    numero di pagine."""
+    """Identical text blocks present in at least half of the pages (and in no
+    fewer than 3): the site's template. With fewer than 4 pages nothing is decided:
+    no block is considered repeated. Returns normalized block ->
+    number of pages."""
     if len(blocchi_per_pagina) < 4:
         return {}
     conteggio: Counter = Counter()
@@ -112,8 +111,8 @@ def blocchi_ripetuti(blocchi_per_pagina: list[list[str]]) -> dict[str, int]:
     return {blocco: n for blocco, n in conteggio.items() if n >= soglia}
 
 
-# Frasi di interfaccia e accessibilita' (non messaggi commerciali) che i temi
-# ripetono ovunque.
+# Interface and accessibility phrases (not commercial messages) that themes
+# repeat everywhere.
 _RE_RUMORE_INTERFACCIA = re.compile(
     r"si apre in una nuova finestra|opens in a new window|aggiornamento completo della pagina"
     r"|full page refresh|vai direttamente ai contenuti|skip to content|consenso ai cookie"
@@ -125,11 +124,11 @@ _RE_RUMORE_INTERFACCIA = re.compile(
 def blocchi_ripetuti_nel_gruppo(
     blocchi_per_pagina: list[list[str]], minimo_pagine: int = 3, quota: float = 0.8
 ) -> set[str]:
-    """Blocchi presenti in quasi tutte le pagine di uno stesso tipo (almeno `quota`, e in
-    non meno di `minimo_pagine`). Serve per le pagine di elenco: filtri e ordinamenti sono
-    testo di interfaccia anche quando le categorie sono meno della meta' di tutte le
-    pagine e il confronto globale non li vede. Non si usa per i prodotti, dove le
-    etichette ripetute delle specifiche ("Batteria", "Display") sono contenuto."""
+    """Blocks present in almost all the pages of the same type (at least `quota`, and in
+    no fewer than `minimo_pagine`). It is for listing pages: filters and sorting are
+    interface text even when the categories are fewer than half of all the
+    pages and the global comparison does not see them. It is not used for products, where
+    the repeated labels of the specifications ("Battery", "Display") are content."""
     if len(blocchi_per_pagina) < minimo_pagine:
         return set()
     conteggio: Counter = Counter()
@@ -140,9 +139,9 @@ def blocchi_ripetuti_nel_gruppo(
 
 
 def messaggi_ripetuti(ripetuti: dict[str, int]) -> list[dict]:
-    """I blocchi ripetuti che sembrano messaggi (da 3 a 25 parole), i piu'
-    diffusi per primi: inviti all'acquisto, spedizioni, resi, garanzie. Le frasi
-    di interfaccia (accessibilita', cookie) sono escluse."""
+    """The repeated blocks that look like messages (3 to 25 words), the most
+    widespread first: calls to buy, shipping, returns, warranties. Interface
+    phrases (accessibility, cookies) are excluded."""
     messaggi = [
         (b, n)
         for b, n in ripetuti.items()
@@ -160,9 +159,9 @@ def senza_ripetuti(blocchi: list[str], ripetuti: dict[str, int]) -> list[str]:
 
 
 def intestazioni_ripetute(liste: list[list[str]]) -> set[str]:
-    """Intestazioni (H2) presenti in almeno meta' delle pagine (e in non meno di
-    3), come "Consenso ai cookie" o "Lingua": sono del template, non del
-    contenuto. Anche qui servono almeno 4 pagine."""
+    """Headings (H2) present in at least half of the pages (and in no fewer than
+    3), like "Cookie consent" or "Language": they belong to the template, not to
+    the content. Here too at least 4 pages are needed."""
     if len(liste) < 4:
         return set()
     conteggio: Counter = Counter()
@@ -172,14 +171,14 @@ def intestazioni_ripetute(liste: list[list[str]]) -> set[str]:
     return {h for h, n in conteggio.items() if n >= soglia}
 
 
-# --- estratto e segnali di una pagina ----------------------------------------
+# --- excerpt and signals of a page -------------------------------------------
 
 
 def estratto(blocchi_propri: list[str], max_caratteri: int, escludi: set[str] = frozenset()) -> str:
-    """Primi blocchi di testo "vero", tagliati a fine parola: abbastanza per
-    capire tono e intenzione, non per copiare una descrizione. Si tengono anche
-    le righe brevi ("TAGLIA: M"), che in molte schede sono il contenuto; si
-    saltano prezzi, ripetizioni dentro la pagina e i testi in `escludi` (titoli)."""
+    """First blocks of "real" text, cut at a word boundary: enough to
+    understand tone and intent, not to copy a description. Short lines are also kept
+    ("SIZE: M"), which on many product pages are the content; prices, repetitions
+    within the page and the texts in `escludi` (titles) are skipped."""
     if max_caratteri <= 0:
         return ""
     scelti: list[str] = []
@@ -201,14 +200,14 @@ def estratto(blocchi_propri: list[str], max_caratteri: int, escludi: set[str] = 
 
 
 def _e_prezzo(chiave: str) -> bool:
-    """Blocco breve che contiene un importo (gia' normalizzato a "€#")."""
+    """Short block that contains an amount (already normalized to "€#")."""
     return "€#" in chiave and len(chiave.split()) <= 8
 
 
 def segnali_pagina(blocchi: list[str], blocchi_propri: list[str]) -> dict:
-    """Conteggi grezzi per una pagina. Le formule si contano su tutto il testo
-    (anche il template: una spedizione gratuita nel footer fa parte di come il
-    sito vende); le frasi sul solo testo proprio."""
+    """Raw counts for a page. Phrases are counted over all the text
+    (also the template: free shipping in the footer is part of how the
+    site sells); sentences over the page's own text only."""
     testo = "\n".join(blocchi).lower()
     proprio = "\n".join(blocchi_propri)
     frasi = [f for f in _RE_FRASE.split(proprio) if f.split()]
@@ -225,7 +224,7 @@ def segnali_pagina(blocchi: list[str], blocchi_propri: list[str]) -> dict:
 
 
 def riepilogo_stile(segnali: list[dict]) -> dict:
-    """Segnali di piu' pagine sommati e riportati ogni 1000 parole."""
+    """Signals of several pages summed and reported per 1000 words."""
     parole = sum(s["parole"] for s in segnali)
     frasi = sum(s["frasi"] for s in segnali)
 
@@ -241,14 +240,14 @@ def riepilogo_stile(segnali: list[dict]) -> dict:
     }
 
 
-# --- vocabolario -------------------------------------------------------------
+# --- vocabulary --------------------------------------------------------------
 
 
 def vocabolario(testi: list[str]) -> dict:
-    """Termini, coppie di parole adiacenti e unita' di misura presenti in almeno
-    il 20% delle pagine (e in non meno di 2), ordinati per diffusione. I testi
-    sono quelli propri delle pagine (senza template), con i blocchi separati da
-    a capo; le coppie non attraversano punteggiatura."""
+    """Terms, pairs of adjacent words and units of measure present in at least
+    20% of the pages (and in no fewer than 2), sorted by spread. The texts
+    are the pages' own (without template), with blocks separated by
+    newlines; pairs do not cross punctuation."""
     minimo = max(2, math.ceil(0.2 * len(testi)))
     pagine_termine: Counter = Counter()
     occorrenze: Counter = Counter()
@@ -286,17 +285,17 @@ def vocabolario(testi: list[str]) -> dict:
     }
 
 
-# --- insieme -----------------------------------------------------------------
+# --- overall -----------------------------------------------------------------
 
 
 def analizza_testi(pagine: list[dict], max_caratteri: int) -> dict:
-    """Arricchisce le pagine (in place) con `estratto`, `_segnali` e
-    `_testo_proprio` (campi interni, usati per i riepiloghi), toglie dalle
-    intestazioni H2 quelle del template e consuma `_blocchi` (contenuto dopo
-    l'H1) e `_blocchi_tutti` (tutto il testo, usato per riconoscere il template,
-    perche' avvisi e banner stanno prima dell'H1). Restituisce i messaggi
-    ripetuti del sito e, per ogni tipo di pagina diverso dalla home,
-    stile/intenzione e vocabolario."""
+    """Enrich the pages (in place) with `estratto`, `_segnali` and
+    `_testo_proprio` (internal fields, used for the summaries), remove the template's
+    H2 headings and consume `_blocchi` (content after the
+    H1) and `_blocchi_tutti` (all the text, used to recognize the template,
+    because notices and banners come before the H1). Returns the site's repeated
+    messages and, for each page type other than home,
+    style/intent and vocabulary."""
     ripetuti = blocchi_ripetuti([p["_blocchi_tutti"] for p in pagine])
     intestazioni = intestazioni_ripetute([p["h2"] for p in pagine])
     categorie = [p for p in pagine if p["tipo"] == "categoria"]

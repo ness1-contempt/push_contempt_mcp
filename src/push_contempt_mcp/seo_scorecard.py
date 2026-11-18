@@ -1,90 +1,92 @@
-"""Valutazione della struttura SEO di un sito analizzato, da 0 a 9, per area.
+"""Evaluation of an analyzed site's SEO structure, from 0 to 9, per area.
 
-Serve a decidere se conviene prendere spunto da un sito: un concorrente che fa
-male la SEO non e' un buon modello, ma puo' essere un buon modello solo su
-alcune cose (Casual Bay ha una scheda a campi fissi che funziona, e meta
-description e dati strutturati da evitare). Per questo il punteggio e' per area
-(titoli, meta description, intestazioni, dati strutturati, contenuto, aspetti
-tecnici) e c'e' poi un punteggio complessivo come riassunto.
+It serves to decide whether it is worth taking inspiration from a site: a competitor that does
+SEO badly is not a good model, but may be a good model on only some
+things (Casual Bay has a fixed-field product sheet that works, and meta
+descriptions and structured data to avoid). That is why the score is per area
+(titles, meta descriptions, headings, structured data, content, technical
+aspects) and there is then an overall score as a summary.
 
-Ogni area e' una media pesata di criteri misurabili sul campione di pagine
-analizzato, e ogni criterio riporta la prova ("titoli fra 30 e 60 caratteri:
-8 su 9"): il punteggio si puo' controllare riga per riga. Il giudizio e' solo
-un riferimento per l'utilizzatore, non vincolante: decide lui se e per quali
-aree usare il sito come ispirazione.
+Each area is a weighted average of criteria measurable on the sample of pages
+analyzed, and each criterion reports its evidence ("titles between 30 and 60 characters:
+8 out of 9"): the score can be checked line by line. The judgement is only
+a reference for the user, not binding: they decide whether and for which
+areas to use the site as inspiration.
 
-Oltre alla media dei criteri ci sono i "tetti": regole esplicite che limitano il voto
-di un'area quando c'e' un difetto grave, qualunque sia la media (immagini senza ALT:
-a scaglioni dal 15% in su, il contenuto scende da 8 fino a 3; H3 senza H2 su piu'
-della meta' delle pagine -> intestazioni al massimo 6). Il report mostra sempre ogni
-tetto con la sua misura, anche quando non scatta, e l'effetto che ha avuto. Le soglie sono
-costanti in testa al modulo.
+Besides the average of the criteria there are the "caps": explicit rules that limit an
+area's score when there is a serious defect, whatever the average (images without ALT:
+in steps from 15% up, content drops from 8 down to 3; H3 without H2 on more than
+half of the pages -> headings at most 6). The report always shows each
+cap with its measure, even when it does not trigger, and the effect it had. The thresholds are
+constants at the top of the module.
 
-Cosa NON misura: posizionamento, autorevolezza, velocita', qualita' dei testi
-(solo struttura e quantita'). Funzioni pure: nessuna rete.
+What it does NOT measure: ranking, authority, speed, quality of the texts
+(only structure and quantity). Pure functions: no network.
 """
 
 import re
 from collections import Counter
 
-# Soglie e pesi: tutto quello che si puo' voler cambiare e' qui.
+from push_contempt_mcp.i18n import tr
+
+# Thresholds and weights: everything one may want to change is here.
 TITOLO_MIN, TITOLO_MAX = 30, 60
 META_MIN, META_MAX = 110, 160
-PAROLE_PROPRIE_PIENE = 150  # descrizioni di prodotto con almeno cosi' tante parole: punteggio pieno
-MARCHIO_COERENTE_DA = 0.8  # quota di titoli con lo stesso finale per dirli coerenti
+PAROLE_PROPRIE_PIENE = 150  # product descriptions with at least this many words: full score
+MARCHIO_COERENTE_DA = 0.8  # share of titles with the same ending to call them consistent
 PESI_AREE = {
     "titoli": 2,
     "meta_description": 2,
     "intestazioni": 1,
     "dati_strutturati": 2,
     "contenuto": 2,
-    "tecnico": 0.5,  # HTTPS, canonical, lingua... sono di serie su ogni piattaforma moderna
+    "tecnico": 0.5,  # HTTPS, canonical, language... come standard on every modern platform
 }
-RIGHE_SCHEDA_MIN = 3  # righe "etichetta: valore" per dire che la scheda e' organizzata
-PAROLE_PROPRIE_MIN = 60  # in alternativa: abbastanza testo proprio
+RIGHE_SCHEDA_MIN = 3  # "label: value" lines to say the product sheet is organized
+PAROLE_PROPRIE_MIN = 60  # alternatively: enough text of its own
 
 SIGNIFICATO = {
-    0: "Struttura SEO quasi assente: non e' un modello.",
-    1: "Molto carente: poco o nulla da imparare.",
-    2: "Carente: pochi elementi in regola.",
-    3: "Debole: parecchie lacune importanti.",
-    4: "Insufficiente: meta' delle cose misurate non funziona.",
-    5: "Discreta: base presente, con lacune evidenti.",
-    6: "Buona: la maggior parte delle cose e' in regola.",
-    7: "Molto buona: poche lacune.",
-    8: "Ottima: struttura curata, lacune minori.",
-    9: "Eccellente: modello su quasi tutti i punti misurati.",
+    0: "Almost no SEO structure: not a model.",
+    1: "Very lacking: little or nothing to learn.",
+    2: "Lacking: few elements in order.",
+    3: "Weak: quite a few important gaps.",
+    4: "Insufficient: half of the things measured do not work.",
+    5: "Fair: basics in place, with evident gaps.",
+    6: "Good: most things are in order.",
+    7: "Very good: few gaps.",
+    8: "Excellent: well-kept structure, minor gaps.",
+    9: "Outstanding: a model on almost all the points measured.",
 }
 
-# Tetti: un difetto grave limita il voto di un'area, qualunque sia la media dei criteri.
-# Il report li mostra sempre (regola, misura, se scatta e con quale effetto).
-# Immagini senza ALT: piu' scaglioni, cosi' il voto scende a gradini piccoli invece che di colpo.
-# (quota oltre la quale scatta, voto massimo dell'area contenuto). Un po' di immagini senza ALT
-# e' normale (decorazioni, icone): la prima soglia e' al 15%.
+# Caps: a serious defect limits an area's score, whatever the average of the criteria.
+# The report always shows them (rule, measure, whether it triggers and with what effect).
+# Images without ALT: several steps, so the score drops in small steps instead of all at once.
+# (share beyond which it triggers, maximum score of the area it caps). Some images without ALT
+# are normal (decorations, icons): the first threshold is at 15%.
 SCAGLIONI_ALT = ((0.15, 8), (0.25, 7), (0.35, 6), (0.50, 5), (0.75, 3))
-PAGINE_H3_SENZA_H2_OLTRE = 0.5  # quota di pagine con H3 ma senza H2 oltre la quale scatta
-TETTO_GERARCHIA = 6  # voto massimo dell'area intestazioni
+PAGINE_H3_SENZA_H2_OLTRE = 0.5  # share of pages with H3 but no H2 beyond which it triggers
+TETTO_GERARCHIA = 6  # maximum score of the headings area
 
-# Meta description: quanto vale ciascun tipo (credito da 0 a 1 per pagina).
+# Meta description: how much each type is worth (credit from 0 to 1 per page).
 CREDITO_META_PROPRIA = 1.0
-CREDITO_META_FORMULA = 0.5  # titolo (o nome del prodotto) piu' una frase generica uguale ovunque
-MIN_PAGINE_CONFRONTO = 4  # per giudicare "uguale su molte pagine" servono almeno cosi' tante pagine
+CREDITO_META_FORMULA = 0.5  # title (or product name) plus a generic phrase identical everywhere
+MIN_PAGINE_CONFRONTO = 4  # to judge "identical on many pages" at least this many pages are needed
 SOMIGLIANZA_FORMULA = (
-    0.7  # Jaccard fra le parti aggiunte al titolo, per dire che sono la stessa frase
+    0.7  # Jaccard between the parts added to the title, to say they are the same phrase
 )
-PAROLE_NUOVE_MINIME = 3  # una meta che aggiunge meno parole al titolo e' "solo il titolo"
-PAGINE_FORMULA_STESSO_TIPO = 3  # stessa frase generica su tante pagine dello stesso tipo
-META_UTILI_PESO_PIENO = 5  # con meno meta utili, lunghezza e unicita' pesano meno
-# H1: valore di una pagina in base a quanti ne ha.
+PAROLE_NUOVE_MINIME = 3  # a meta that adds fewer words to the title is "title only"
+PAGINE_FORMULA_STESSO_TIPO = 3  # same generic phrase on many pages of the same type
+META_UTILI_PESO_PIENO = 5  # with fewer useful metas, length and uniqueness weigh less
+# H1: value of a page according to how many it has.
 VALORE_H1_UNO = 1.0
-VALORE_H1_UGUALI = 0.6  # piu' H1 con lo stesso testo
-VALORE_H1_DIVERSI = 0.3  # piu' H1 con testi diversi
+VALORE_H1_UGUALI = 0.6  # several H1s with the same text
+VALORE_H1_DIVERSI = 0.3  # several H1s with different texts
 
-PAGINE_MINIME = 5  # sotto questo numero di pagine il punteggio complessivo non e' significativo
+PAGINE_MINIME = 5  # below this number of pages the overall score is not meaningful
 
 LIMITI = (
-    "Valutazione della sola struttura, su un campione di pagine: non misura "
-    "posizionamento, autorevolezza, velocita' ne' qualita' dei testi."
+    "Evaluation of the structure only, on a sample of pages: it does not measure "
+    "ranking, authority, speed or quality of the texts."
 )
 
 
@@ -106,10 +108,14 @@ def _tetto(regola: str, misura: str, scatta: bool, voto_massimo: int) -> dict:
 
 
 def _area(criteri: list[dict], tetti: list[dict] | None = None) -> dict:
-    """Punteggio 0-9 dell'area: media pesata dei criteri, poi limitata dai tetti che
-    scattano (non possono mai alzarlo). Senza criteri misurabili l'area non ha punteggio."""
+    """0-9 score of the area: weighted average of the criteria, then limited by the caps that
+    trigger (they can never raise it). Without measurable criteria the area has no score."""
     if not criteri:
-        return {"punteggio": None, "criteri": [], "nota": "Non misurabile con i dati raccolti."}
+        return {
+            "punteggio": None,
+            "criteri": [],
+            "nota": tr("Not measurable with the data collected."),
+        }
     peso = sum(c["peso"] for c in criteri)
     media = round(9 * sum(c["valore"] * c["peso"] for c in criteri) / peso)
     punteggio = media
@@ -117,9 +123,13 @@ def _area(criteri: list[dict], tetti: list[dict] | None = None) -> dict:
         if tetto["scatta"]:
             punteggio = min(punteggio, tetto["voto_massimo"])
             tetto["effetto"] = (
-                f"abbassa il voto da {media} a {tetto['voto_massimo']}"
+                tr(
+                    "lowers the score from {media} to {massimo}",
+                    media=media,
+                    massimo=tetto["voto_massimo"],
+                )
                 if media > tetto["voto_massimo"]
-                else "nessun effetto: il voto era gia' dentro il limite"
+                else tr("no effect: the score was already within the limit")
             )
     area: dict = {"punteggio": punteggio, "criteri": criteri}
     if tetti:
@@ -133,13 +143,13 @@ def _per_tipo(pagine: list[dict], *tipi: str) -> list[dict]:
     return [p for p in pagine if p["tipo"] in tipi]
 
 
-# --- aree -------------------------------------------------------------------
+# --- areas ------------------------------------------------------------------
 
 
 def _titoli(pagine: list[dict]) -> list[dict]:
     titoli = [p["titolo"] for p in pagine if p["titolo"]]
     if not titoli:
-        return [_criterio("titoli presenti", 0.0, "nessuna pagina ha un titolo", peso=3)]
+        return [_criterio(tr("titles present"), 0.0, tr("no page has a title"), peso=3)]
     giusti = sum(TITOLO_MIN <= len(t) <= TITOLO_MAX for t in titoli)
     finali: dict[str, int] = {}
     for titolo in titoli:
@@ -152,27 +162,33 @@ def _titoli(pagine: list[dict]) -> list[dict]:
     quota_marchio = _quota(coerenti, len(titoli))
     return [
         _criterio(
-            "lunghezza adatta",
+            tr("suitable length"),
             _quota(giusti, len(titoli)),
-            f"titoli fra {TITOLO_MIN} e {TITOLO_MAX} caratteri: {giusti} su {len(titoli)}",
+            tr(
+                "titles of {minimo}-{massimo} characters: {x} out of {n}",
+                minimo=TITOLO_MIN,
+                massimo=TITOLO_MAX,
+                x=giusti,
+                n=len(titoli),
+            ),
             peso=2,
         ),
         _criterio(
-            "titoli diversi fra loro",
+            tr("titles different from each other"),
             _quota(len(set(titoli)), len(titoli)),
-            f"titoli distinti: {len(set(titoli))} su {len(titoli)}",
+            tr("distinct titles: {x} out of {n}", x=len(set(titoli)), n=len(titoli)),
             peso=2,
         ),
         _criterio(
-            "marchio coerente nel titolo",
+            tr("consistent brand in the title"),
             1.0 if quota_marchio >= MARCHIO_COERENTE_DA else quota_marchio,
-            f"{coerenti} titoli su {len(titoli)} finiscono con lo stesso segmento",
+            tr("{x} titles out of {n} end with the same segment", x=coerenti, n=len(titoli)),
         ),
     ]
 
 
 def _sembra_scheda_incollata(meta: str) -> bool:
-    """Meta description fatta di campi della scheda ("CODICE: 12TAGLIA: M...")."""
+    """Meta description made of product-sheet fields ("CODE: 12SIZE: M...")."""
     campi = [parola for parola in meta.replace(":", ": ").split() if parola.endswith(":")]
     return sum(c[:-1].isupper() and len(c) > 3 for c in campi) >= 2
 
@@ -186,14 +202,14 @@ def _jaccard(a: set, b: set) -> float:
 
 
 def _tipo_per_confronto(pagina: dict) -> str:
-    """La pagina iniziale di una sezione e' una categoria a tutti gli effetti."""
+    """A section's start page is a category for all intents and purposes."""
     return "categoria" if pagina["tipo"] == "sezione" else pagina["tipo"]
 
 
 def _e_frase_generica(i: int, pagina: dict, con_meta: list, aggiunte: dict) -> bool:
-    """La meta aggiunge al titolo la stessa frase di molte altre pagine: della meta' delle
-    pagine con meta, oppure di almeno PAGINE_FORMULA_STESSO_TIPO pagine dello stesso tipo
-    (le categorie di Euronics e Back Market sono poche, ma tutte con la stessa formula)."""
+    """The meta adds to the title the same phrase as many other pages: of more than half the
+    pages with a meta, or of at least PAGINE_FORMULA_STESSO_TIPO pages of the same type
+    (the categories of Euronics and Back Market are few, but all with the same formula)."""
     simili = [
         p
         for j, p in con_meta
@@ -204,10 +220,10 @@ def _e_frase_generica(i: int, pagina: dict, con_meta: list, aggiunte: dict) -> b
 
 
 def _classifica_meta(pagine: list[dict]) -> dict[int, tuple[str, float]]:
-    """Per ogni pagina con meta description (chiave: posizione nella lista) il tipo e il
-    credito. Tipi, dal peggiore: scheda incollata (0), frase fissa uguale su piu' della
-    meta' delle pagine (0), solo il titolo (0), titolo piu' una frase generica uguale su
-    molte pagine (mezzo credito), testo proprio (pieno)."""
+    """For each page with a meta description (key: position in the list) the type and the
+    credit. Types, from the worst: pasted product sheet (0), fixed phrase identical on more than
+    half the pages (0), title only (0), title plus a generic phrase identical on
+    many pages (half credit), own text (full)."""
     con_meta = [(i, p) for i, p in enumerate(pagine) if p["meta_description"]]
     n = len(con_meta)
     uguali = Counter(" ".join(_parole(p["meta_description"])) for _, p in con_meta)
@@ -219,41 +235,47 @@ def _classifica_meta(pagine: list[dict]) -> dict[int, tuple[str, float]]:
     for i, p in con_meta:
         testo = " ".join(_parole(p["meta_description"]))
         if _sembra_scheda_incollata(p["meta_description"]):
-            risultato[i] = ("scheda incollata", 0.0)
+            risultato[i] = ("pasted product sheet", 0.0)
         elif n >= MIN_PAGINE_CONFRONTO and uguali[testo] > n / 2:
-            risultato[i] = ("frase fissa", 0.0)
+            risultato[i] = ("fixed phrase", 0.0)
         elif len(aggiunte[i]) < PAROLE_NUOVE_MINIME:
-            risultato[i] = ("solo il titolo", 0.0)
+            risultato[i] = ("title only", 0.0)
         elif n >= MIN_PAGINE_CONFRONTO and _e_frase_generica(i, p, con_meta, aggiunte):
-            risultato[i] = ("titolo piu' frase generica", CREDITO_META_FORMULA)
+            risultato[i] = ("title plus generic phrase", CREDITO_META_FORMULA)
         else:
-            risultato[i] = ("testo proprio", CREDITO_META_PROPRIA)
+            risultato[i] = ("own text", CREDITO_META_PROPRIA)
     return risultato
 
 
 def _meta(pagine: list[dict]) -> list[dict]:
-    """Una meta description vale in base a quanto aggiunge: vedi _classifica_meta. Una
-    scheda incollata, una frase fissa o il solo titolo non valgono niente e non
-    guadagnano credito per lunghezza o unicita'; titolo piu' frase generica vale la meta'."""
+    """A meta description is worth what it adds: see _classifica_meta. A pasted
+    product sheet, a fixed phrase or the title alone are worth nothing and earn no
+    credit for length or uniqueness; title plus generic phrase is worth half."""
     if not pagine:
         return []
     tipi = _classifica_meta(pagine)
     conteggio = Counter(tipo for tipo, _ in tipi.values())
     crediti = sum(credito for _, credito in tipi.values())
-    dettagli = [f"{len(tipi)} presenti"]
+    dettagli = [tr("{n} present", n=len(tipi))]
     dettagli += [
-        f"{conteggio[t]} {t}"
-        for t in ("titolo piu' frase generica", "solo il titolo", "frase fissa", "scheda incollata")
+        f"{conteggio[t]} {tr(t)}"
+        for t in ("title plus generic phrase", "title only", "fixed phrase", "pasted product sheet")
         if conteggio[t]
     ]
     dettaglio = ", ".join(dettagli + _senza_meta_per_tipo(pagine))
-    pieno = conteggio["testo proprio"]
+    pieno = conteggio["own text"]
     criteri = [
         _criterio(
-            "meta description utile",
+            tr("useful meta description"),
             crediti / len(pagine),
-            f"meta description con testo proprio: {pieno} su {len(pagine)} ({dettaglio}; "
-            f"la formula vale {CREDITO_META_FORMULA})",
+            tr(
+                "meta descriptions with own text: {x} out of {n} ({dettaglio}; "
+                "the formula is worth {formula})",
+                x=pieno,
+                n=len(pagine),
+                dettaglio=dettaglio,
+                formula=CREDITO_META_FORMULA,
+            ),
             peso=3,
         )
     ]
@@ -262,18 +284,34 @@ def _meta(pagine: list[dict]) -> list[dict]:
         nel_range = sum(META_MIN <= len(p["meta_description"]) <= META_MAX for p in utili)
         distinte = len({p["meta_description"] for p in utili})
         peso = min(1.0, len(utili) / META_UTILI_PESO_PIENO)
-        nota = "" if peso == 1.0 else f" (peso ridotto a {peso:.1f}: poche meta da misurare)"
+        nota = (
+            ""
+            if peso == 1.0
+            else tr(" (weight reduced to {peso}: few metas to measure)", peso=f"{peso:.1f}")
+        )
         criteri += [
             _criterio(
-                "lunghezza adatta",
+                tr("suitable length"),
                 _quota(nel_range, len(utili)),
-                f"meta fra {META_MIN} e {META_MAX} caratteri: {nel_range} su {len(utili)}{nota}",
+                tr(
+                    "metas of {minimo}-{massimo} characters: {x} out of {n}{nota}",
+                    minimo=META_MIN,
+                    massimo=META_MAX,
+                    x=nel_range,
+                    n=len(utili),
+                    nota=nota,
+                ),
                 peso=peso,
             ),
             _criterio(
-                "diversa da pagina a pagina",
+                tr("different from page to page"),
                 _quota(distinte, len(utili)),
-                f"meta description distinte: {distinte} su {len(utili)}{nota}",
+                tr(
+                    "distinct meta descriptions: {x} out of {n}{nota}",
+                    x=distinte,
+                    n=len(utili),
+                    nota=nota,
+                ),
                 peso=peso,
             ),
         ]
@@ -281,12 +319,12 @@ def _meta(pagine: list[dict]) -> list[dict]:
 
 
 def _senza_meta_per_tipo(pagine: list[dict]) -> list[str]:
-    """I tipi di pagina in cui la meta description manca ovunque (es. "categoria: nessuna")."""
+    """The page types where the meta description is missing everywhere (e.g. "categoria: none")."""
     senza = []
     for tipo in ("home", "categoria", "prodotto"):
         gruppo = _per_tipo(pagine, tipo)
         if gruppo and not any(p["meta_description"] for p in gruppo):
-            senza.append(f"{tipo}: nessuna")
+            senza.append(tr("{tipo}: none", tipo=tipo))
     return senza
 
 
@@ -310,10 +348,17 @@ def _intestazioni(pagine: list[dict]) -> list[dict]:
             nessuno += 1
     criteri = [
         _criterio(
-            "un solo H1 per pagina",
+            tr("a single H1 per page"),
             valore / len(pagine),
-            f"pagine con un solo H1: {uno} su {len(pagine)}; piu' H1 uguali: {uguali}; "
-            f"piu' H1 diversi: {diversi}; nessun H1: {nessuno}",
+            tr(
+                "pages with a single H1: {uno} out of {n}; several identical H1s: {uguali}; "
+                "several different H1s: {diversi}; no H1: {nessuno}",
+                uno=uno,
+                n=len(pagine),
+                uguali=uguali,
+                diversi=diversi,
+                nessuno=nessuno,
+            ),
             peso=2,
         )
     ]
@@ -322,9 +367,13 @@ def _intestazioni(pagine: list[dict]) -> list[dict]:
         con_h2 = sum(bool(p["h2"]) for p in contenuto)
         criteri.append(
             _criterio(
-                "sottotitoli di contenuto",
+                tr("content subheadings"),
                 _quota(con_h2, len(contenuto)),
-                f"categorie e prodotti con almeno un H2 di contenuto: {con_h2} su {len(contenuto)}",
+                tr(
+                    "categories and products with a content H2: {x} out of {n}",
+                    x=con_h2,
+                    n=len(contenuto),
+                ),
                 peso=0.5,
             )
         )
@@ -342,20 +391,20 @@ def _dati_strutturati(pagine: list[dict]) -> list[dict]:
         valutazioni = sum(bool(p["dati_prodotto"].get("con_valutazioni")) for p in prodotti)
         criteri += [
             _criterio(
-                "scheda prodotto (Product)",
+                tr("product sheet (Product)"),
                 _quota(scheda, n),
-                f"prodotti con Product: {scheda} su {n}",
+                tr("products with Product: {x} out of {n}", x=scheda, n=n),
                 2,
             ),
             _criterio(
-                "prezzo e disponibilita' (Offer)",
+                tr("price and availability (Offer)"),
                 _quota(offerta, n),
-                f"prodotti con Offer: {offerta} su {n}",
+                tr("products with Offer: {x} out of {n}", x=offerta, n=n),
             ),
             _criterio(
-                "valutazioni dei clienti",
+                tr("customer ratings"),
                 _quota(valutazioni, n),
-                f"prodotti con valutazioni: {valutazioni} su {n}",
+                tr("products with ratings: {x} out of {n}", x=valutazioni, n=n),
             ),
         ]
     interne = [p for p in pagine if p["tipo"] != "home"]
@@ -363,9 +412,9 @@ def _dati_strutturati(pagine: list[dict]) -> list[dict]:
         briciole = sum("BreadcrumbList" in p["dati_strutturati"] for p in interne)
         criteri.append(
             _criterio(
-                "percorso di navigazione (BreadcrumbList)",
+                tr("navigation path (BreadcrumbList)"),
                 _quota(briciole, len(interne)),
-                f"pagine interne con BreadcrumbList: {briciole} su {len(interne)}",
+                tr("inner pages with BreadcrumbList: {x} out of {n}", x=briciole, n=len(interne)),
             )
         )
     categorie = _per_tipo(pagine, "categoria")
@@ -376,9 +425,13 @@ def _dati_strutturati(pagine: list[dict]) -> list[dict]:
         )
         criteri.append(
             _criterio(
-                "dati strutturati delle categorie",
+                tr("structured data of the categories"),
                 _quota(con_schema, len(categorie)),
-                f"categorie con CollectionPage o ItemList: {con_schema} su {len(categorie)}",
+                tr(
+                    "categories with CollectionPage or ItemList: {x} out of {n}",
+                    x=con_schema,
+                    n=len(categorie),
+                ),
             )
         )
     home = _per_tipo(pagine, "home")
@@ -392,9 +445,13 @@ def _dati_strutturati(pagine: list[dict]) -> list[dict]:
         )
         criteri.append(
             _criterio(
-                "identita' del sito (Organization/WebSite)",
+                tr("site identity (Organization/WebSite)"),
                 _quota(organizzazione, len(home)),
-                f"home con dati dell'organizzazione: {organizzazione} su {len(home)}",
+                tr(
+                    "home pages with organization data: {x} out of {n}",
+                    x=organizzazione,
+                    n=len(home),
+                ),
                 0.5,
             )
         )
@@ -416,21 +473,33 @@ def _contenuto(pagine: list[dict]) -> list[dict]:
         con_descrizione = sum(bool(p["dati_prodotto"].get("descrizione")) for p in prodotti)
         criteri += [
             _criterio(
-                "descrizioni con una buona quantita' di testo",
+                tr("descriptions with a good amount of text"),
                 parole / PAROLE_PROPRIE_PIENE,
-                f"parole proprie medie: {round(parole)} (pieno da {PAROLE_PROPRIE_PIENE})",
+                tr(
+                    "average own words: {media} (full from {pieno})",
+                    media=round(parole),
+                    pieno=PAROLE_PROPRIE_PIENE,
+                ),
                 peso=2,
             ),
             _criterio(
-                "scheda organizzata o ricca",
+                tr("organized or rich product sheet"),
                 _quota(organizzati, n),
-                f"prodotti con {RIGHE_SCHEDA_MIN}+ righe 'etichetta: valore', una tabella o "
-                f"{PAROLE_PROPRIE_MIN}+ parole proprie: {organizzati} su {n}",
+                tr(
+                    "products with {righe}+ 'label: value' lines, a table or {parole}+ own words: "
+                    "{x} out of {n}",
+                    righe=RIGHE_SCHEDA_MIN,
+                    parole=PAROLE_PROPRIE_MIN,
+                    x=organizzati,
+                    n=n,
+                ),
             ),
             _criterio(
-                "descrizione nei dati strutturati",
+                tr("description in the structured data"),
                 _quota(con_descrizione, n),
-                f"prodotti con descrizione in Product: {con_descrizione} su {n}",
+                tr(
+                    "products with a description in Product: {x} out of {n}", x=con_descrizione, n=n
+                ),
                 0.5,
             ),
         ]
@@ -439,17 +508,17 @@ def _contenuto(pagine: list[dict]) -> list[dict]:
         senza_alt = sum(p["immagini_senza_alt"] for p in pagine)
         criteri.append(
             _criterio(
-                "immagini con testo alternativo",
+                tr("images with alternative text"),
                 1 - _quota(senza_alt, immagini),
-                f"immagini senza ALT: {senza_alt} su {immagini}",
+                tr("images without ALT: {x} out of {n}", x=senza_alt, n=immagini),
             )
         )
     return criteri
 
 
 def _tecnico(pagine: list[dict], sitemap_trovata: bool | None, https: bool | None) -> list[dict]:
-    """`sitemap_trovata` e `https` sono None quando non si sono potuti verificare
-    (pagine salvate dall'utente): in quel caso il criterio si salta."""
+    """`sitemap_trovata` and `https` are None when they could not be verified
+    (pages saved by the user): in that case the criterion is skipped."""
     if not pagine:
         return []
     n = len(pagine)
@@ -463,7 +532,7 @@ def _tecnico(pagine: list[dict], sitemap_trovata: bool | None, https: bool | Non
             _criterio(
                 "HTTPS",
                 1.0 if https else 0.0,
-                "il sito usa HTTPS" if https else "il sito non usa HTTPS",
+                tr("the site uses HTTPS") if https else tr("the site does not use HTTPS"),
                 2,
             )
         )
@@ -472,25 +541,29 @@ def _tecnico(pagine: list[dict], sitemap_trovata: bool | None, https: bool | Non
             _criterio(
                 "sitemap",
                 1.0 if sitemap_trovata else 0.0,
-                "sitemap trovata" if sitemap_trovata else "nessuna sitemap trovata",
+                tr("sitemap found") if sitemap_trovata else tr("no sitemap found"),
             )
         )
     return criteri + [
         _criterio(
-            "indirizzo canonico", _quota(canonical, n), f"pagine con canonical: {canonical} su {n}"
+            tr("canonical address"),
+            _quota(canonical, n),
+            tr("pages with canonical: {x} out of {n}", x=canonical, n=n),
         ),
         _criterio(
-            "lingua dichiarata", _quota(lingua, n), f"pagine con lingua dichiarata: {lingua} su {n}"
+            tr("declared language"),
+            _quota(lingua, n),
+            tr("pages with a declared language: {x} out of {n}", x=lingua, n=n),
         ),
         _criterio(
-            "pagine indicizzabili",
+            tr("indexable pages"),
             _quota(indicizzabili, n),
-            f"pagine senza noindex: {indicizzabili} su {n}",
+            tr("pages without noindex: {x} out of {n}", x=indicizzabili, n=n),
         ),
         _criterio(
-            "anteprime social (Open Graph)",
+            tr("social previews (Open Graph)"),
             _quota(og, n),
-            f"pagine con Open Graph: {og} su {n}",
+            tr("pages with Open Graph: {x} out of {n}", x=og, n=n),
             0.5,
         ),
     ]
@@ -502,9 +575,11 @@ def _tetti_intestazioni(pagine: list[dict]) -> list[dict]:
     salti = sum(p["n_h3"] > 0 and not p["h2"] for p in pagine)
     return [
         _tetto(
-            f"H3 senza H2 su oltre il {round(100 * PAGINE_H3_SENZA_H2_OLTRE)}% delle pagine "
-            "(salto nella gerarchia delle intestazioni)",
-            f"pagine con H3 ma senza H2: {salti} su {len(pagine)}",
+            tr(
+                "H3 without H2 on over {quota}% of the pages (skip in the heading hierarchy)",
+                quota=round(100 * PAGINE_H3_SENZA_H2_OLTRE),
+            ),
+            tr("pages with H3 but no H2: {x} out of {n}", x=salti, n=len(pagine)),
             salti > PAGINE_H3_SENZA_H2_OLTRE * len(pagine),
             TETTO_GERARCHIA,
         )
@@ -518,23 +593,30 @@ def _tetti_contenuto(pagine: list[dict]) -> list[dict]:
     senza_alt = sum(p["immagini_senza_alt"] for p in pagine)
     quota = senza_alt / immagini
     superati = [voto for soglia, voto in SCAGLIONI_ALT if quota > soglia]
-    scaglioni = ", ".join(f"oltre il {round(100 * s)}%: max {v}" for s, v in SCAGLIONI_ALT)
+    scaglioni = ", ".join(
+        tr("over {quota}%: max {voto}", quota=round(100 * s), voto=v) for s, v in SCAGLIONI_ALT
+    )
     return [
         _tetto(
-            f"immagini senza ALT, per scaglioni ({scaglioni})",
-            f"immagini senza ALT: {senza_alt} su {immagini} ({round(100 * quota)}%)",
+            tr("images without ALT, in steps ({scaglioni})", scaglioni=scaglioni),
+            tr(
+                "images without ALT: {x} out of {n} ({quota}%)",
+                x=senza_alt,
+                n=immagini,
+                quota=round(100 * quota),
+            ),
             bool(superati),
             min(superati) if superati else SCAGLIONI_ALT[0][1],
         )
     ]
 
 
-# --- insieme ----------------------------------------------------------------
+# --- overall ----------------------------------------------------------------
 
 
 def valuta(pagine: list[dict], sitemap_trovata: bool | None, https: bool | None) -> dict:
-    """Valutazione 0-9 per area e complessiva. `pagine` sono i record completi
-    delle pagine analizzate (dopo analizza_testi, con `parole_proprie`)."""
+    """0-9 evaluation per area and overall. `pagine` are the complete records
+    of the analyzed pages (after analizza_testi, with `parole_proprie`)."""
     aree = {
         "titoli": _area(_titoli(pagine)),
         "meta_description": _area(_meta(pagine)),
@@ -550,24 +632,27 @@ def valuta(pagine: list[dict], sitemap_trovata: bool | None, https: bool | None)
     )
     senza_schede = not any(p["tipo"] in ("prodotto", "categoria") for p in pagine)
     if len(pagine) < PAGINE_MINIME or senza_schede:
-        # Con una pagina o con la sola home un punteggio complessivo sarebbe fuorviante.
-        motivo = "nessuna scheda prodotto o categoria" if senza_schede else "ne servono almeno 5"
+        # With a single page or just the home page an overall score would be misleading.
+        motivo = tr("no product or category page") if senza_schede else tr("at least 5 are needed")
         return {
             "punteggio": None,
             "significato": (
-                f"Campione troppo piccolo per un punteggio complessivo: {len(pagine)} pagine, "
-                f"{motivo}."
+                tr(
+                    "Sample too small for an overall score: {n} pages, {motivo}.",
+                    n=len(pagine),
+                    motivo=motivo,
+                )
             ),
-            "affidabilita": "bassa",
+            "affidabilita": tr("low"),
             "aree": aree,
             "pagine_valutate": len(pagine),
-            "limiti": LIMITI,
+            "limiti": tr(LIMITI),
         }
     return {
         "punteggio": complessivo,
-        "significato": SIGNIFICATO[complessivo],
-        "affidabilita": "adeguata",
+        "significato": tr(SIGNIFICATO[complessivo]),
+        "affidabilita": tr("adequate"),
         "aree": aree,
         "pagine_valutate": len(pagine),
-        "limiti": LIMITI,
+        "limiti": tr(LIMITI),
     }

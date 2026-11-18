@@ -1,41 +1,26 @@
-"""Lettura/scrittura della descrizione dei prodotti WooCommerce: client sottile
-della REST API del plugin push_contempt (vedi
-includes/Rest/DescrizioneProdottoController.php), stesso schema di seo_tools.py.
+"""Read/write the description of WooCommerce products: thin client of the
+push_contempt plugin's REST API (see
+includes/Rest/DescrizioneProdottoController.php), same pattern as seo_tools.py.
 
-Solo I/O: il testo lo scrive chi chiama il tool. Il plugin tiene per ogni
-prodotto la base (stato prima del primo intervento) e il precedente, e passa
-l'HTML da wp_kses_post.
+I/O only: the text is written by whoever calls the tool. For each product the
+plugin keeps the base (state before the first intervention) and the previous
+one, and passes the HTML through wp_kses_post.
 """
 
-import os
-
-import requests
-from dotenv import load_dotenv
-
-load_dotenv()
+from push_contempt_mcp import rest
 
 CAMPI = ("descrizione", "descrizione_breve")
 
 
-def _auth() -> tuple[str, str]:
-    return (os.environ["WP_APP_USER"], os.environ["WP_APP_PASSWORD"])
-
-
-def _url(percorso: str) -> str:
-    return f"{os.environ['WP_SITE_URL']}/wp-json/push-contempt/v1/{percorso}"
-
-
 def leggi_descrizione_prodotto(prodotto_id: int) -> dict:
-    """Descrizione lunga e breve attuali, con le versioni conservate dal plugin."""
-    risposta = requests.get(
-        _url("descrizione/prodotto"),
+    """Current long and short description, with the versions kept by the plugin."""
+    risposta = rest.get(
+        "descrizione/prodotto",
         params={"id": prodotto_id},
-        auth=_auth(),
-        verify=False,  # certificato self-signed in locale, vedi inventory_tools.py
         timeout=10,
     )
     if risposta.status_code == 404:
-        return {"errore": f"Nessun prodotto con id {prodotto_id}"}
+        return {"errore": f"No product with id {prodotto_id}"}
     risposta.raise_for_status()
     return risposta.json()
 
@@ -46,11 +31,11 @@ def aggiorna_descrizione_prodotto(
     descrizione_breve: str | None = None,
     origine: str = "",
 ) -> dict:
-    """Scrive la descrizione (e, se data, quella breve) di un prodotto.
+    """Write a product's description (and, if given, the short one).
 
-    Sovrascrive i valori esistenti; `descrizione_breve` assente = quella breve
-    resta com'e'. Restituisce il prima/dopo: l'effetto e' pubblico. Il plugin
-    tiene base e precedente, si tornano a mettere con ripristina_descrizione_prodotti.
+    Overwrites the existing values; `descrizione_breve` missing = the short one
+    stays as it is. Returns before/after: the effect is public. The plugin keeps
+    base and previous, they are put back with ripristina_descrizione_prodotti.
     """
     prima = leggi_descrizione_prodotto(prodotto_id)
     if "errore" in prima:
@@ -61,11 +46,9 @@ def aggiorna_descrizione_prodotto(
         corpo["descrizione_breve"] = descrizione_breve
     if origine:
         corpo["origine"] = origine
-    risposta = requests.post(
-        _url("descrizione/prodotto"),
+    risposta = rest.post(
+        "descrizione/prodotto",
         json=corpo,
-        auth=_auth(),
-        verify=False,
         timeout=10,
     )
     risposta.raise_for_status()
@@ -79,18 +62,16 @@ def aggiorna_descrizione_prodotto(
 
 
 def ripristina_descrizione_prodotti(prodotto_ids: list[int], versione: str = "base") -> dict:
-    """Rimette descrizione e descrizione breve come nella versione scelta fra
-    quelle conservate dal plugin: "base" o "precedente". La versione che si
-    lascia diventa il "precedente". Restituisce per ogni id l'esito:
-    "ripristinato", "gia_in_uso", "nessuno_snapshot" (mai modificata via plugin,
-    non toccata) o "non_trovato"."""
+    """Put back the description and short description as in the version chosen
+    among those kept by the plugin: "base" or "precedente". The version being
+    left becomes the "precedente". Returns the outcome for each id:
+    "ripristinato", "gia_in_uso", "nessuno_snapshot" (never modified via the
+    plugin, not touched) or "non_trovato"."""
     if versione not in ("base", "precedente"):
-        return {"errore": 'La versione va scelta fra "base" e "precedente".'}
-    risposta = requests.post(
-        _url("descrizione/ripristina"),
+        return {"errore": 'The version must be one of "base" and "precedente".'}
+    risposta = rest.post(
+        "descrizione/ripristina",
         json={"ids": prodotto_ids, "versione": versione},
-        auth=_auth(),
-        verify=False,
         timeout=30,
     )
     risposta.raise_for_status()

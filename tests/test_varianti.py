@@ -34,10 +34,10 @@ def test_errori_di_forma_sono_chiari_e_si_riportano_tutti():
 
     assert esito["attributi"] == []
     assert len(esito["errori"]) == 4
-    assert "manca il due punti" in esito["errori"][0]
-    assert "manca il nome" in esito["errori"][1]
-    assert "valore vuoto" in esito["errori"][2]
-    assert "valore vuoto" in esito["errori"][3]
+    assert "the colon between" in esito["errori"][0]
+    assert "the name before the colon is missing" in esito["errori"][1]
+    assert "empty value" in esito["errori"][2]
+    assert "empty value" in esito["errori"][3]
 
 
 def test_riga_vuota_e_un_errore():

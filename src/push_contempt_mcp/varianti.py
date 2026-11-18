@@ -1,13 +1,13 @@
-"""Riga "varianti:" nel file di testo di un prodotto, letta in modo deterministico.
+"""The "varianti:" line in a product's text file, read deterministically.
 
-Formato (una riga sola, attributi separati da "|", valori separati da virgola):
+Format (a single line, attributes separated by "|", values separated by commas):
 
     varianti: Colore: Nero, Bianco | Memoria: 256 GB, 512 GB
 
-Qui non c'e' nessuna interpretazione: o la riga e' scritta cosi' e si legge, o
-si restituiscono errori chiari. Quando le varianti non sono su questa riga ma
-descritte nel testo libero, le ricava l'assistente (e l'utente le controlla
-nell'anteprima di crea_prodotto_variabile): questo modulo non ci prova.
+There is no interpretation here: either the line is written like this and it is
+read, or clear errors are returned. When the variations are not on this line but
+described in the free text, the assistant works them out (and the user checks them
+in the preview of crea_prodotto_variabile): this module does not try.
 """
 
 import re
@@ -18,9 +18,9 @@ _RIGA = re.compile(
 
 
 def trova_riga_varianti(testo: str | None) -> str | None:
-    """Il contenuto della prima riga che comincia con "varianti:" (senza la
-    parola), o None se non c'e'. Una parola "varianti" dentro una frase non
-    conta: la riga deve cominciare con "varianti:"."""
+    """The content of the first line that starts with "varianti:" (without the
+    word), or None if there is none. The word "varianti" inside a sentence does
+    not count: the line must start with "varianti:"."""
     if not testo:
         return None
     trovata = _RIGA.search(testo)
@@ -28,33 +28,33 @@ def trova_riga_varianti(testo: str | None) -> str | None:
 
 
 def analizza_riga_varianti(riga: str) -> dict:
-    """Attributi e valori di una riga di varianti.
+    """Attributes and values of a variations line.
 
-    Restituisce `{"attributi": [{"nome": ..., "valori": [...]}], "errori": [...]}`.
-    Con errori non vuoti gli attributi vanno ignorati. Controlla solo la forma:
-    valori doppi, troppe combinazioni e il resto li controlla il plugin.
+    Returns `{"attributi": [{"nome": ..., "valori": [...]}], "errori": [...]}`.
+    With non-empty errors the attributes must be ignored. It only checks the shape:
+    duplicate values, too many combinations and the rest are checked by the plugin.
     """
     errori: list[str] = []
     attributi: list[dict] = []
     if not riga or not riga.strip():
-        return {"attributi": [], "errori": ["La riga delle varianti e' vuota."]}
+        return {"attributi": [], "errori": ["The variations line is empty."]}
 
     for posizione, parte in enumerate(riga.split("|"), start=1):
         if ":" not in parte:
             errori.append(
-                f"Attributo n. {posizione} («{parte.strip()}»): manca il due punti fra il nome "
-                "e i valori (formato «Colore: Nero, Bianco»)."
+                f"Attribute no. {posizione} («{parte.strip()}»): the colon between the name "
+                "and the values is missing (format «Colore: Nero, Bianco»)."
             )
             continue
         nome, _, elenco = parte.partition(":")
         nome = " ".join(nome.split())
         valori = [" ".join(valore.split()) for valore in elenco.split(",")]
         if not nome:
-            errori.append(f"Attributo n. {posizione}: manca il nome prima del due punti.")
+            errori.append(f"Attribute no. {posizione}: the name before the colon is missing.")
             continue
         if any(valore == "" for valore in valori):
             errori.append(
-                f"Attributo «{nome}»: c'e' un valore vuoto (virgola in piu' o elenco mancante)."
+                f"Attribute «{nome}»: there is an empty value (extra comma or missing list)."
             )
             continue
         attributi.append({"nome": nome, "valori": valori})
@@ -65,8 +65,8 @@ def analizza_riga_varianti(riga: str) -> dict:
 
 
 def varianti_dal_testo(testo: str | None) -> dict | None:
-    """La riga delle varianti di un testo, gia' letta: `{"riga", "attributi",
-    "errori"}`, oppure None se il testo non ha nessuna riga "varianti:"."""
+    """A text's variations line, already parsed: `{"riga", "attributi",
+    "errori"}`, or None if the text has no "varianti:" line."""
     riga = trova_riga_varianti(testo)
     if riga is None:
         return None

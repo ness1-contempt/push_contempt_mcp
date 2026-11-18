@@ -90,6 +90,63 @@ def test_analisi_seo_da_testo_categoria_assente_resta_vuota():
     assert sezioni["risultati_buoni"] == ["Tutto ok: ottimo lavoro!"]
 
 
+# The same panel as shown by Yoast in an English wp-admin.
+_BLOCCO_ANALISI_SEO_INGLESE = (
+    "Analysis results\n"
+    "Problems (1)\n\n"
+    "Outbound links: No outbound links appear in this page. Add some!\n\n"
+    "Improvements (1)\n\n"
+    "Meta description length: The meta description is too short.\n\n"
+    "Good results (2)\n\n"
+    "Keyphrase in image alt attributes: Good job!\n\n"
+    "Images: Good job!\n\n"
+)
+
+
+def test_analisi_seo_da_testo_capisce_anche_yoast_in_inglese():
+    sezioni = browser_tools._analisi_seo_da_testo(_BLOCCO_ANALISI_SEO_INGLESE)
+
+    assert sezioni["problemi"] == [
+        "Outbound links: No outbound links appear in this page. Add some!"
+    ]
+    assert sezioni["miglioramenti"] == [
+        "Meta description length: The meta description is too short."
+    ]
+    assert sezioni["risultati_buoni"] == [
+        "Keyphrase in image alt attributes: Good job!",
+        "Images: Good job!",
+    ]
+
+
+def test_i_marcatori_del_pannello_yoast_valgono_in_italiano_e_in_inglese():
+    for titolo in ("Risultati dell'analisi", "Analysis results", "analysis RESULTS"):
+        assert browser_tools._RE_RISULTATI_ANALISI.search(f"x\n{titolo}\ny")
+    for titolo in ("Analisi SEO", "SEO analysis"):
+        assert browser_tools._RE_SCHEDA_ANALISI_SEO.search(titolo)
+    for titolo in ("Aggiungi una frase chiave correlata", "Add related keyphrase"):
+        assert browser_tools._RE_FRASE_CORRELATA.search(titolo)
+
+
+def test_aggiorna_seo_categoria_cerca_il_pulsante_in_italiano_e_in_inglese(monkeypatch):
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock
+
+    pagina = MagicMock()
+
+    @contextmanager
+    def finto_browser():
+        yield pagina
+
+    monkeypatch.setenv("WP_SITE_URL", "https://esempio.it")
+    monkeypatch.setattr(browser_tools, "_browser_loggato", finto_browser)
+
+    browser_tools.aggiorna_seo_categoria(3, "Title", "Meta")
+
+    selettore = pagina.click.call_args.args[0]
+    assert "value='Aggiorna'" in selettore
+    assert "value='Update'" in selettore
+
+
 class _LocatorFinto:
     def __init__(self, pagina, chiamate_attese):
         self._pagina = pagina

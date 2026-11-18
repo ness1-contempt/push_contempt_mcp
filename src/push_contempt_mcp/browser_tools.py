@@ -1,20 +1,24 @@
-"""Automazione browser per le operazioni "sensibili" di WooCommerce.
+"""Browser automation for WooCommerce's "sensitive" operations.
 
-Pattern a due fasi, pensato per far rivedere all'utente l'operazione prima
-che diventi definitiva:
-  1. `prepara_*`  compila il form e si FERMA prima del submit, restituendo
-     uno screenshot da controllare.
-  2. `conferma_modifica_in_corso` / `annulla_modifica_in_corso` eseguono (o
-     scartano) la modifica ricordata dal passo 1.
+Two-phase pattern, designed to have the user review the operation before it
+becomes final:
+  1. `prepara_*`  fills in the form and STOPS before the submit, returning
+     a screenshot to check.
+  2. `conferma_modifica_in_corso` / `annulla_modifica_in_corso` carry out (or
+     discard) the change remembered from step 1.
 
-REGOLA: nessun browser resta aperto dopo l'uso. Ogni tool apre il suo browser
-con `_browser_loggato()` e lo chiude sempre prima di tornare, anche se fallisce.
-Fra "prepara" e "conferma" non c'e' quindi nessuna finestra aperta: "prepara"
-ricorda cosa voleva fare (e il valore di partenza), "conferma" riapre il browser,
-ricontrolla che il valore non sia cambiato nel frattempo e solo allora salva.
+RULE: no browser stays open after use. Each tool opens its own browser
+with `_browser_loggato()` and always closes it before returning, even if it fails.
+Between "prepara" and "conferma" there is therefore no open window: "prepara"
+remembers what it wanted to do (and the starting value), "conferma" reopens the
+browser, checks again that the value has not changed in the meantime and only
+then saves.
 
-Usa Playwright in modalità sincrona: va bene perché il tool MCP è una
-funzione sincrona, eseguita dall'SDK in un thread separato.
+It uses Playwright in synchronous mode: this works because the MCP tool is a
+synchronous function, run by the SDK in a separate thread.
+
+Interface language: the selectors that depend on visible labels of wp-admin or of
+Yoast accept both the Italian and the English label.
 """
 
 import os
@@ -25,38 +29,40 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-import requests
 from dotenv import load_dotenv
 from playwright.sync_api import BrowserContext, Page, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+from push_contempt_mcp import rest
+from push_contempt_mcp.connessione import verifica_tls
 
 load_dotenv()
 
 SCREENSHOT_DIR = Path(__file__).resolve().parent.parent.parent / ".screenshots"
 SCREENSHOT_DIR.mkdir(exist_ok=True)
 
-# Cookie di sessione wp-admin salvati su disco: dopo il primo login (che puo'
-# richiedere un reCAPTCHA da spuntare a mano) i login successivi non servono
-# piu' finche' il cookie e' valido ("Ricordami" = ~14 giorni). Contiene una
-# sessione valida: e' in .gitignore e viene creato con permessi 600.
+# wp-admin session cookies saved on disk: after the first login (which may
+# require a reCAPTCHA to be ticked by hand) later logins are no longer
+# needed as long as the cookie is valid ("Remember me" = ~14 days). It contains a
+# valid session: it is in .gitignore and is created with 600 permissions.
 STATE_FILE = Path(__file__).resolve().parent.parent.parent / ".auth" / "wp_admin_state.json"
 
-# Quanto aspettare che l'utente completi il reCAPTCHA nella finestra del browser.
+# How long to wait for the user to complete the reCAPTCHA in the browser window.
 ATTESA_RECAPTCHA_MS = 120_000
 
-# La modifica di prezzo preparata e non ancora confermata (solo in memoria: niente browser aperto).
+# The prepared and not yet confirmed price change (in memory only: no browser left open).
 _in_sospeso: dict | None = None
 
-# Dopo questo tempo una modifica preparata e non confermata non vale piu': la pagina
-# potrebbe essere cambiata, si rifa' "prepara".
+# After this time a prepared and unconfirmed change is no longer valid: the page
+# may have changed, "prepara" is done again.
 VALIDITA_MODIFICA_SECONDI = 30 * 60
 
 _PATTERN_SFIDA_MATEMATICA = re.compile(r"(\d+)\s*([+\-×x*])\s*(\d+)\s*=")
 
 
 def _calcola_sfida(testo: str) -> int | None:
-    """Legge un'equazione tipo "7 + 2 =" dal testo e ne calcola il risultato."""
+    """Read an equation like "7 + 2 =" from the text and calculate its result."""
     corrispondenza = _PATTERN_SFIDA_MATEMATICA.search(testo)
     if not corrispondenza:
         return None
@@ -66,12 +72,12 @@ def _calcola_sfida(testo: str) -> int | None:
 
 
 def _risolvi_sfida_antibot(page: Page) -> bool:
-    """Altervista a volte interpone, al posto del login, una sfida tipo
-    "Risolvi questo problema di matematica per dimostrare che non sei un
-    bot": e' testo semplice nella pagina (non un'immagine), quindi si legge
-    e si risolve senza bisogno di uno screenshot. Dopo averla risolta
-    bisogna rifare il login da capo (e' la pagina stessa a dirlo).
-    Ritorna True se la sfida c'era ed e' stata gestita.
+    """Altervista sometimes interposes, in place of the login, a challenge like
+    "Solve this math problem to prove you are not a
+    bot" (shown in Italian on Italian hosting): it is plain text in the page (not
+    an image), so it is read and solved without needing a screenshot. After solving
+    it the login must be done again from the start (the page itself says so).
+    Returns True if the challenge was there and was handled.
     """
     testo = page.inner_text("body")
     if "problema di matematica" not in testo:
@@ -88,9 +94,9 @@ def _risolvi_sfida_antibot(page: Page) -> bool:
 
 
 def _risolvi_sfida_nel_form(page: Page) -> bool:
-    """Il form di login ha di suo una sfida Jetpack Protect ("9 + 1 = [ ]",
-    campo #jetpack_protect_answer): e' un'addizione in chiaro, si risolve qui.
-    Ritorna True se il campo c'era ed e' stato compilato.
+    """The login form has a Jetpack Protect challenge of its own ("9 + 1 = [ ]",
+    field #jetpack_protect_answer): it is a plain addition, solved here.
+    Returns True if the field was there and was filled in.
     """
     if page.locator("#jetpack_protect_answer").count() == 0:
         return False
@@ -104,17 +110,17 @@ def _risolvi_sfida_nel_form(page: Page) -> bool:
 
 
 def _completa_recaptcha(page: Page) -> None:
-    """Il reCAPTCHA v2 ("Non sono un robot") NON si risolve da codice, ed e'
-    proprio il punto: qui si prova solo il click sulla casella (a volte Google
-    la accetta da sola) e poi si aspetta che sia l'utente a completarlo nella
-    finestra del browser (headed), se serve. Il token compare nella textarea
-    #g-recaptcha-response quando la sfida e' superata.
+    """The reCAPTCHA v2 ("I'm not a robot") CANNOT be solved by code, and that is
+    the whole point: here we only try clicking the box (sometimes Google
+    accepts it by itself) and then wait for the user to complete it in the
+    browser window (headed), if needed. The token appears in the textarea
+    #g-recaptcha-response when the challenge is passed.
     """
     if page.locator(".g-recaptcha").count() == 0:
         return
 
-    # Il div .g-recaptcha e' nell'HTML subito, ma la textarea del token la crea
-    # lo script di Google quando ha finito di renderizzare il widget.
+    # The .g-recaptcha div is in the HTML right away, but the token textarea is created
+    # by Google's script when it has finished rendering the widget.
     page.wait_for_selector("#g-recaptcha-response", state="attached", timeout=15000)
 
     def _token_presente() -> bool:
@@ -128,7 +134,7 @@ def _completa_recaptcha(page: Page) -> None:
             timeout=5000
         )
     except PlaywrightError:
-        pass  # pazienza: ci pensa l'utente nella finestra
+        pass  # never mind: the user takes care of it in the window
 
     try:
         page.wait_for_function(
@@ -137,10 +143,10 @@ def _completa_recaptcha(page: Page) -> None:
         )
     except PlaywrightTimeoutError:
         raise RuntimeError(
-            "reCAPTCHA del login wp-admin non completato entro "
-            f"{ATTESA_RECAPTCHA_MS // 1000}s: spunta 'Non sono un robot' nella "
-            "finestra del browser aperta dal server MCP e riprova. Una volta "
-            "loggato, la sessione viene salvata e non servira' ripeterlo."
+            "wp-admin login reCAPTCHA not completed within "
+            f"{ATTESA_RECAPTCHA_MS // 1000}s: tick 'I'm not a robot' in the "
+            "browser window opened by the MCP server and try again. Once "
+            "logged in, the session is saved and it will not need repeating."
         ) from None
 
 
@@ -151,15 +157,15 @@ def _esegui_login(page: Page, site: str, tentativi_rimasti: int = 2) -> None:
 
     page.fill("#user_login", os.environ["WP_ADMIN_USER"])
     page.fill("#user_pass", os.environ["WP_ADMIN_PASSWORD"])
-    page.check("#rememberme")  # cookie di lunga durata: meno login futuri
+    page.check("#rememberme")  # long-lived cookie: fewer future logins
     _risolvi_sfida_nel_form(page)
     _completa_recaptcha(page)
     page.click("#wp-submit")
-    # wp-admin esegue polling continuo (Heartbeat API): "networkidle" non si
-    # risolve mai li', quindi si aspetta un elemento concreto della pagina di
-    # destinazione (login riuscito, messaggio di errore, o la sfida antibot).
-    # Niente "body" tra le alternative: esiste gia' nella pagina di login che
-    # si sta lasciando, e farebbe leggere l'esito prima che il POST finisca.
+    # wp-admin polls continuously (Heartbeat API): "networkidle" never
+    # resolves there, so we wait for a concrete element of the destination
+    # page (login succeeded, error message, or the anti-bot challenge).
+    # No "body" among the alternatives: it already exists on the login page
+    # being left, and it would make us read the outcome before the POST finishes.
     esito = (
         page.locator("#wpadminbar")
         .or_(page.locator("#login_error"))
@@ -172,13 +178,13 @@ def _esegui_login(page: Page, site: str, tentativi_rimasti: int = 2) -> None:
         return
 
     if page.locator("#login_error").count():
-        raise RuntimeError(f"Login wp-admin rifiutato: {page.inner_text('#login_error').strip()}")
+        raise RuntimeError(f"wp-admin login rejected: {page.inner_text('#login_error').strip()}")
 
 
 def _sessione_valida(context: BrowserContext, site: str) -> bool:
-    """Controlla con una richiesta HTTP leggera (stessi cookie del browser, senza
-    navigare) se la sessione wp-admin e' ancora viva: da loggati /wp-admin/
-    risponde 200 con la admin bar, altrimenti redirige a wp-login.php."""
+    """Check with a light HTTP request (same cookies as the browser, without
+    navigating) whether the wp-admin session is still alive: when logged in /wp-admin/
+    answers 200 with the admin bar, otherwise it redirects to wp-login.php."""
     try:
         risposta = context.request.get(f"{site}/wp-admin/", max_redirects=0, timeout=15000)
     except PlaywrightError:
@@ -193,37 +199,35 @@ def _salva_sessione(context: BrowserContext) -> None:
 
 
 def _assicura_login(page: Page, site: str) -> None:
-    """Se la sessione corrente e' scaduta rifa' il login e la salva su disco."""
+    """If the current session has expired, log in again and save it to disk."""
     if _sessione_valida(page.context, site):
         return
 
     _esegui_login(page, site)
     if not _sessione_valida(page.context, site):
-        raise RuntimeError(
-            "Login wp-admin fallito: controlla WP_ADMIN_USER/WP_ADMIN_PASSWORD in .env"
-        )
+        raise RuntimeError("wp-admin login failed: check WP_ADMIN_USER/WP_ADMIN_PASSWORD in .env")
     _salva_sessione(page.context)
 
 
 @contextmanager
 def _browser_loggato() -> Iterator[Page]:
-    """Apre un browser, ripristina i cookie salvati e logga solo se non bastano;
-    restituisce la pagina e, all'uscita dal blocco `with`, CHIUDE SEMPRE il browser
-    e ferma Playwright, sia che il lavoro riesca sia che fallisca. Nessun tool deve
-    lasciare un browser aperto."""
+    """Open a browser, restore the saved cookies and log in only if they are not enough;
+    returns the page and, on leaving the `with` block, ALWAYS CLOSES the browser
+    and stops Playwright, whether the work succeeds or fails. No tool must
+    leave a browser open."""
     site = os.environ["WP_SITE_URL"]
     avvio = sync_playwright().start()
     browser = None
     try:
-        # headless=False: la build Chromium "fallback" che Playwright scarica su
-        # questo host (OS non ufficialmente supportato) calcola male la posizione
-        # di alcuni elementi della sidebar di wp-admin in modalita' headless
-        # ("outside of viewport" anche se visibili); in modalita' headed il
-        # rendering e' corretto e i click nativi funzionano senza trucchi via JS.
-        # Serve anche per il reCAPTCHA: l'utente deve poterlo vedere e spuntare.
+        # headless=False: the "fallback" Chromium build that Playwright downloads on
+        # this host (OS not officially supported) miscalculates the position
+        # of some wp-admin sidebar elements in headless mode
+        # ("outside of viewport" even if visible); in headed mode the
+        # rendering is correct and native clicks work without JS tricks.
+        # It is also needed for the reCAPTCHA: the user must be able to see and tick it.
         browser = avvio.chromium.launch(headless=False)
         context = browser.new_context(
-            ignore_https_errors=True,
+            ignore_https_errors=not verifica_tls(),
             viewport={"width": 1600, "height": 1200},
             storage_state=str(STATE_FILE) if STATE_FILE.exists() else None,
         )
@@ -235,13 +239,13 @@ def _browser_loggato() -> Iterator[Page]:
 
 
 def _chiudi_browser(browser, avvio) -> None:
-    """Chiude il browser e ferma Playwright: ogni passo e' protetto, cosi' un errore
-    nel primo non impedisce il secondo."""
+    """Close the browser and stop Playwright: each step is protected, so an error
+    in the first does not prevent the second."""
     try:
         if browser is not None:
             browser.close()
     except PlaywrightError:
-        pass  # gia' chiuso o crollato: l'importante e' non lasciarlo aperto
+        pass  # already closed or crashed: the important thing is not to leave it open
     finally:
         try:
             avvio.stop()
@@ -250,28 +254,22 @@ def _chiudi_browser(browser, avvio) -> None:
 
 
 def _separatore_decimale_woocommerce() -> str:
-    """Il campo prezzo di wp-admin applica una maschera basata su questa opzione:
-    un punto inviato come decimale viene letto come separatore delle migliaia
-    (es. "9.99" -> "999") se il sito usa la virgola, come in IT. Va quindi
-    tradotto prima di scrivere nel campo.
+    """The wp-admin price field applies a mask based on this option:
+    a dot sent as the decimal is read as a thousands separator
+    (e.g. "9.99" -> "999") if the site uses the comma, as in IT. It must therefore
+    be translated before writing into the field.
 
-    Letta via REST (vedi PrezziController::handle_impostazioni), cosi'
-    funziona anche dove il DB non e' raggiungibile dall'esterno.
+    Read via REST (see PrezziController::handle_impostazioni), so
+    it also works where the DB is not reachable from outside.
     """
-    site = os.environ["WP_SITE_URL"]
-    risposta = requests.get(
-        f"{site}/wp-json/push-contempt/v1/prezzi/impostazioni",
-        auth=(os.environ["WP_APP_USER"], os.environ["WP_APP_PASSWORD"]),
-        verify=False,
-        timeout=10,
-    )
+    risposta = rest.get("prezzi/impostazioni", timeout=10)
     risposta.raise_for_status()
     return risposta.json()["separatore_decimale"]
 
 
 def _formatta_prezzo_per_campo(prezzo: str) -> str:
-    """Converte un prezzo scritto con il punto come decimale (es. "9.99")
-    nel formato che si aspetta il campo prezzo di wp-admin per questo sito."""
+    """Convert a price written with a dot as the decimal (e.g. "9.99")
+    to the format the wp-admin price field expects for this site."""
     separatore = _separatore_decimale_woocommerce()
     return prezzo.replace(".", separatore) if separatore != "." else prezzo
 
@@ -283,15 +281,14 @@ def _screenshot(page: Page, etichetta: str) -> str:
 
 
 def _click_js(page: Page, selector: str) -> None:
-    """Click per qualunque elemento FUORI dal modale media di wp-admin.
+    """Click an element of wp-admin's product edit page with JavaScript.
 
-    Gli actionability check di Playwright (incl. il controllo sul viewport)
-    sono inaffidabili sulla pagina di modifica prodotto di wp-admin: falliscono
-    in modo intermittente, a prescindere da headless/headed e dall'elemento
-    (sidebar, checklist categorie, bottone Pubblica...). Il click via JS li
-    bypassa e qui funziona sempre. Dentro al modale media vale l'opposto: li'
-    serve _carica_in_modale_media, che usa invece il click nativo perche' le
-    view Backbone/jQuery di WordPress non reagiscono a un click sintetico.
+    Playwright's actionability checks (including the viewport check)
+    are unreliable on that page: they fail intermittently, regardless of
+    headless/headed and of the element (sidebar, category checklist, Publish
+    button...). The JS click bypasses them and always works here. It is not
+    suitable for WordPress's media modal, whose Backbone/jQuery views do not
+    react to a synthetic click.
     """
     page.eval_on_selector(selector, "el => el.click()")
 
@@ -305,16 +302,16 @@ def _apri_prodotto(page: Page, prodotto_id: int) -> None:
 
 
 def prepara_modifica_prezzo_prodotto(prodotto_id: int, nuovo_prezzo_regolare: str) -> dict:
-    """Apre il prodotto in wp-admin e compila il nuovo prezzo regolare, SENZA salvare,
-    poi CHIUDE il browser.
+    """Open the product in wp-admin and fill in the new regular price, WITHOUT saving,
+    then CLOSE the browser.
 
-    `nuovo_prezzo_regolare` va scritto con il punto come separatore decimale
-    (es. "12.50"); viene tradotto automaticamente nel formato del sito.
+    `nuovo_prezzo_regolare` must be written with a dot as the decimal separator
+    (e.g. "12.50"); it is automatically translated into the site's format.
 
-    Restituisce uno screenshot da far controllare all'utente e ricorda la
-    modifica. Per rendere effettiva la modifica serve poi chiamare
-    `conferma_modifica_in_corso`: riapre il browser, controlla che il prezzo del
-    prodotto non sia cambiato nel frattempo e salva.
+    Returns a screenshot for the user to check and remembers the
+    change. To make the change effective `conferma_modifica_in_corso` must then
+    be called: it reopens the browser, checks that the product's price has not
+    changed in the meantime and saves.
     """
     global _in_sospeso
     prezzo_campo = _formatta_prezzo_per_campo(nuovo_prezzo_regolare)
@@ -336,32 +333,32 @@ def prepara_modifica_prezzo_prodotto(prodotto_id: int, nuovo_prezzo_regolare: st
         "prezzo_attuale": prezzo_prima,
         "nuovo_prezzo_regolare": nuovo_prezzo_regolare,
         "screenshot": screenshot,
-        "nota": "Form compilato ma NON salvato, e il browser e' stato chiuso. Controlla lo "
-        "screenshot, poi chiama conferma_modifica_in_corso per salvare (riapre il browser e "
-        "ricontrolla il prezzo) o annulla_modifica_in_corso per scartare.",
+        "nota": "Form filled in but NOT saved, and the browser has been closed. Check the "
+        "screenshot, then call conferma_modifica_in_corso to save (it reopens the browser and "
+        "checks the price again) or annulla_modifica_in_corso to discard.",
     }
 
 
 def _modifica_in_sospeso_valida() -> tuple[dict | None, dict | None]:
-    """(modifica, errore): la modifica preparata se c'e' ed e' ancora valida,
-    altrimenti l'errore da restituire."""
+    """(change, error): the prepared change if there is one and it is still valid,
+    otherwise the error to return."""
     global _in_sospeso
     if _in_sospeso is None:
-        return None, {"stato": "errore", "nota": "Nessuna modifica in sospeso."}
+        return None, {"stato": "errore", "nota": "No change pending."}
     if time.monotonic() - _in_sospeso["preparata_alle"] > VALIDITA_MODIFICA_SECONDI:
         _in_sospeso = None
         return None, {
             "stato": "errore",
-            "nota": "La modifica preparata e' scaduta (piu' di 30 minuti): rifai "
+            "nota": "The prepared change has expired (more than 30 minutes): redo "
             "prepara_modifica_prezzo_prodotto.",
         }
     return _in_sospeso, None
 
 
 def conferma_modifica_in_corso() -> dict:
-    """Salva la modifica di prezzo preparata da `prepara_modifica_prezzo_prodotto`:
-    riapre il browser, ricontrolla che il prezzo del prodotto sia ancora quello di
-    partenza (altrimenti non salva niente), clicca 'Aggiorna' e CHIUDE il browser."""
+    """Save the price change prepared by `prepara_modifica_prezzo_prodotto`:
+    reopens the browser, checks again that the product's price is still the starting
+    one (otherwise it saves nothing), clicks 'Update' and CLOSES the browser."""
     global _in_sospeso
     modifica, errore = _modifica_in_sospeso_valida()
     if errore:
@@ -375,9 +372,9 @@ def conferma_modifica_in_corso() -> dict:
             return {
                 "stato": "annullato",
                 "prodotto_id": modifica["prodotto_id"],
-                "nota": f"Il prezzo del prodotto e' cambiato dopo la preparazione (era "
-                f"«{modifica['prezzo_prima']}», ora «{prezzo_ora}»): non ho salvato niente. "
-                "Rifai prepara_modifica_prezzo_prodotto.",
+                "nota": f"The product's price changed after the preparation (it was "
+                f"«{modifica['prezzo_prima']}», now «{prezzo_ora}»): I saved nothing. "
+                "Redo prepara_modifica_prezzo_prodotto.",
             }
         page.fill("#_regular_price", modifica["prezzo_campo"])
         _click_js(page, "#publish")
@@ -389,19 +386,19 @@ def conferma_modifica_in_corso() -> dict:
 
 
 def annulla_modifica_in_corso() -> dict:
-    """Scarta la modifica di prezzo preparata, senza salvare. Non c'e' nessun
-    browser da chiudere: dopo `prepara_*` e' gia' chiuso."""
+    """Discard the prepared price change, without saving. There is no
+    browser to close: after `prepara_*` it is already closed."""
     global _in_sospeso
     if _in_sospeso is None:
-        return {"stato": "errore", "nota": "Nessuna modifica in sospeso da annullare."}
+        return {"stato": "errore", "nota": "No pending change to cancel."}
     _in_sospeso = None
     return {"stato": "annullato"}
 
 
 def _scrivi_campo_draftjs(page: Page, selettore: str, testo: str) -> None:
-    """I campi titolo/meta description di Yoast (anche sui termini di
-    tassonomia) sono editor React/Draft.js, non <input>: .fill() non li
-    aggiorna. Si clicca, si seleziona tutto e si ridigita.
+    """Yoast's title/meta description fields (also on taxonomy terms) are
+    React/Draft.js editors, not <input>: .fill() does not update them. We click,
+    select all and retype.
     """
     campo = page.locator(selettore)
     campo.click()
@@ -411,26 +408,26 @@ def _scrivi_campo_draftjs(page: Page, selettore: str, testo: str) -> None:
 
 
 def aggiorna_seo_categoria(term_id: int, titolo_seo: str, meta_description: str) -> dict:
-    """Scrive titolo SEO e meta description di una categoria prodotto (tassonomia
-    product_cat) passando dalla UI di wp-admin.
+    """Write the SEO title and meta description of a product category (taxonomy
+    product_cat) going through the wp-admin UI.
 
-    A differenza dei prodotti, per i termini di tassonomia Yoast non rilegge i
-    propri campi se scritti via DB diretto (anche dopo un reindex): serve
-    passare dal salvataggio reale della pagina di modifica categoria, che
-    aggiorna correttamente l'indicizzabile interno di Yoast.
+    Unlike products, for taxonomy terms Yoast does not re-read its own
+    fields if written via the DB directly (even after a reindex): the real
+    save of the category edit page must be used, which correctly updates
+    Yoast's internal indexable.
     """
     site = os.environ["WP_SITE_URL"]
     url = f"{site}/wp-admin/term.php?taxonomy=product_cat&tag_ID={term_id}&post_type=product"
     with _browser_loggato() as page:
         page.goto(url, wait_until="domcontentloaded")
         page.wait_for_selector("#name")
-        page.wait_for_timeout(1500)  # il metabox Yoast (React) si monta dopo il DOM ready
+        page.wait_for_timeout(1500)  # the Yoast metabox (React) mounts after the DOM ready
 
         _scrivi_campo_draftjs(page, "#yoast-google-preview-title-metabox", titolo_seo)
         _scrivi_campo_draftjs(page, "#yoast-google-preview-description-metabox", meta_description)
 
         page.wait_for_timeout(500)
-        page.click("input[type=submit][value='Aggiorna']")
+        page.click("input[type=submit][value='Aggiorna'], input[type=submit][value='Update']")
         page.wait_for_selector("#name")
 
     return {
@@ -441,22 +438,31 @@ def aggiorna_seo_categoria(term_id: int, titolo_seo: str, meta_description: str)
     }
 
 
-_INTESTAZIONE_CATEGORIA = re.compile(r"^(Problemi|Miglioramenti|Risultati buoni) \(\d+\)$")
+_INTESTAZIONE_CATEGORIA = re.compile(
+    r"^(Problemi|Miglioramenti|Risultati buoni|Problems|Improvements|Good results) \(\d+\)$"
+)
 _NOME_CHIAVE_CATEGORIA = {
     "Problemi": "problemi",
+    "Problems": "problemi",
     "Miglioramenti": "miglioramenti",
+    "Improvements": "miglioramenti",
     "Risultati buoni": "risultati_buoni",
+    "Good results": "risultati_buoni",
 }
+# Yoast's analysis panel, in the two interface languages the server knows (it, en).
+_RE_RISULTATI_ANALISI = re.compile(r"Risultati dell'analisi|Analysis results", re.IGNORECASE)
+_RE_SCHEDA_ANALISI_SEO = re.compile(r"Analisi SEO|SEO analysis", re.IGNORECASE)
+_RE_FRASE_CORRELATA = re.compile(r"Aggiungi una frase chiave correlata|Add related keyphrase")
 
 
 def _analisi_seo_da_testo(blocco: str) -> dict:
-    """Divide il testo grezzo del pannello "Risultati dell'analisi" di Yoast
-    nelle sue tre categorie. Il blocco e' una sequenza di paragrafi separati
-    da riga vuota: un'intestazione ("Problemi (1)") seguita dai paragrafi di
-    quella categoria, fino alla prossima intestazione. L'ultima riga di ogni
-    paragrafo e' quella controllata, cosi' la primissima intestazione (che
-    nel testo e' preceduta da "Risultati dell'analisi\\n" sulla stessa riga
-    di paragrafo) viene riconosciuta comunque.
+    """Split the raw text of Yoast's "Analysis results" panel ("Risultati
+    dell'analisi" in Italian) into its three categories. The block is a sequence of
+    paragraphs separated by an empty line: a heading ("Problems (1)" / "Problemi (1)")
+    followed by the paragraphs of that category, up to the next heading. The last
+    line of each paragraph is the one checked, so the very first heading (which in
+    the text is preceded by "Analysis results\\n" on the same paragraph line)
+    is recognized anyway.
     """
     sezioni: dict = {"problemi": [], "miglioramenti": [], "risultati_buoni": []}
     categoria_corrente = None
@@ -476,11 +482,11 @@ def _analisi_seo_da_testo(blocco: str) -> dict:
 
 
 def leggi_analisi_seo_yoast(prodotto_id: int) -> dict:
-    """Apre il prodotto in wp-admin e legge il verdetto REALE di Yoast
-    (problemi/miglioramenti/risultati buoni), non la nostra approssimazione
-    in seo_tools.valida_contenuto_seo: Yoast calcola la sua analisi in JS
-    lato client nell'editor, non c'e' una REST API che dia lo stesso
-    dettaglio, quindi serve leggerla da li'.
+    """Open the product in wp-admin and read Yoast's REAL verdict
+    (problems/improvements/good results), not our approximation
+    in seo_tools.valida_contenuto_seo: Yoast calculates its analysis in client-side
+    JS in the editor, there is no REST API that gives the same
+    detail, so it must be read from there.
     """
     site = os.environ["WP_SITE_URL"]
     url = f"{site}/wp-admin/post.php?post={prodotto_id}&action=edit"
@@ -488,15 +494,16 @@ def leggi_analisi_seo_yoast(prodotto_id: int) -> dict:
         page.goto(url, wait_until="domcontentloaded")
         page.wait_for_selector("#wpseo-metabox-root")
 
-        risultati = page.get_by_text("Risultati dell'analisi", exact=False).first
-        page.wait_for_timeout(1500)  # Yoast calcola l'analisi in modo asincrono dopo il mount
+        risultati = page.get_by_text(_RE_RISULTATI_ANALISI).first
+        page.wait_for_timeout(1500)  # Yoast calculates the analysis asynchronously after the mount
         if not risultati.is_visible():
-            page.get_by_text("Analisi SEO", exact=False).first.click()
+            page.get_by_text(_RE_SCHEDA_ANALISI_SEO).first.click()
         risultati.wait_for(timeout=15000)
 
         testo = page.inner_text("#wpseo-metabox-root")
-    inizio = testo.find("Risultati dell'analisi")
-    fine = testo.find("Aggiungi una frase chiave correlata")
-    blocco = testo[inizio : fine if fine != -1 else None]
+    trovato = _RE_RISULTATI_ANALISI.search(testo)
+    inizio = trovato.start() if trovato else -1
+    correlata = _RE_FRASE_CORRELATA.search(testo)
+    blocco = testo[inizio : correlata.start() if correlata else None]
 
     return {"prodotto_id": prodotto_id, **_analisi_seo_da_testo(blocco)}

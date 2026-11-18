@@ -71,7 +71,7 @@ def test_leggi_seo_prodotto_restituisce_errore_su_404(monkeypatch):
 
     risultato = leggi_seo_prodotto(999)
 
-    assert risultato == {"errore": "Nessun prodotto con id 999"}
+    assert risultato == {"errore": "No product with id 999"}
 
 
 def test_leggi_seo_prodotti_selezionati_chiama_una_volta_per_id(monkeypatch):
@@ -141,13 +141,11 @@ def test_aggiorna_seo_prodotto_scrive_e_restituisce_prima_dopo(monkeypatch):
 
 
 def test_aggiorna_seo_prodotto_propaga_errore_se_prodotto_non_trovato(monkeypatch):
-    monkeypatch.setattr(
-        requests, "get", lambda *a, **k: _RispostaFinta({}, status_code=404)
-    )
+    monkeypatch.setattr(requests, "get", lambda *a, **k: _RispostaFinta({}, status_code=404))
 
     risultato = aggiorna_seo_prodotto(999, "X", "Y", "Z")
 
-    assert risultato == {"errore": "Nessun prodotto con id 999"}
+    assert risultato == {"errore": "No product with id 999"}
 
 
 def test_valida_contenuto_seo_tutto_ok():
@@ -164,9 +162,9 @@ def test_valida_contenuto_seo_segnala_tutti_i_problemi():
     descrizione = "<p>Testo generico senza nulla di rilevante.</p>"
     avvisi = valida_contenuto_seo(descrizione, "Prodotto X")
     assert len(avvisi) == 3
-    assert any("Frase chiave" in a for a in avvisi)
-    assert any("sottotitolo" in a for a in avvisi)
-    assert any("link interno" in a for a in avvisi)
+    assert any("Focus phrase" in a for a in avvisi)
+    assert any("subheading" in a for a in avvisi)
+    assert any("internal link" in a for a in avvisi)
 
 
 def test_aggiorna_seo_prodotto_passa_l_origine_solo_se_c_e(monkeypatch):
@@ -282,14 +280,14 @@ def test_salva_analisi_nel_plugin_non_blocca_mai(monkeypatch):
     assert esito["salvata"] is False and "rifiutata" in esito["motivo"]
 
     monkeypatch.setenv("SEO_ANALISI_SALVA_NEL_PLUGIN", "0")
-    assert "disattivato" in salva_analisi_nel_plugin(_report())["motivo"]
+    assert "turned off" in salva_analisi_nel_plugin(_report())["motivo"]
     monkeypatch.delenv("SEO_ANALISI_SALVA_NEL_PLUGIN")
 
     monkeypatch.delenv("WP_APP_USER")
-    assert "non configurato" in salva_analisi_nel_plugin(_report())["motivo"]
+    assert "not configured" in salva_analisi_nel_plugin(_report())["motivo"]
     monkeypatch.setenv("WP_APP_USER", "admin")
 
-    assert "valutazione" in salva_analisi_nel_plugin({"errore": "x"})["motivo"]
+    assert "evaluation" in salva_analisi_nel_plugin({"errore": "x"})["motivo"]
 
 
 def test_rimuovi_analisi_dal_plugin_chiama_delete_con_il_sito_normalizzato(monkeypatch):
@@ -311,10 +309,8 @@ def test_rimuovi_analisi_dal_plugin_chiama_delete_con_il_sito_normalizzato(monke
 
 
 def test_rimuovi_analisi_dal_plugin_dice_perche_non_ha_rimosso(monkeypatch):
-    monkeypatch.setattr(
-        requests, "delete", lambda *a, **k: _RispostaFinta({"eliminata": False})
-    )
-    assert "non era nella lista" in rimuovi_analisi_dal_plugin("x.it")["motivo"]
+    monkeypatch.setattr(requests, "delete", lambda *a, **k: _RispostaFinta({"eliminata": False}))
+    assert "was not in the plugin's list" in rimuovi_analisi_dal_plugin("x.it")["motivo"]
 
     def delete_che_fallisce(*args, **kwargs):
         raise requests.ConnectionError("rifiutata")
@@ -323,4 +319,4 @@ def test_rimuovi_analisi_dal_plugin_dice_perche_non_ha_rimosso(monkeypatch):
     assert "rifiutata" in rimuovi_analisi_dal_plugin("x.it")["motivo"]
 
     monkeypatch.delenv("WP_APP_USER")
-    assert "non configurato" in rimuovi_analisi_dal_plugin("x.it")["motivo"]
+    assert "not configured" in rimuovi_analisi_dal_plugin("x.it")["motivo"]

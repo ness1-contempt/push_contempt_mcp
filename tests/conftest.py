@@ -31,3 +31,16 @@ def _senza_rete_per_le_categorie(monkeypatch):
         }
 
     monkeypatch.setattr(product_tools, "verifica_categorie", finta)
+
+
+@pytest.fixture(autouse=True)
+def _lingua_inglese(monkeypatch):
+    """The tests expect the default language (English) even if the developer's .env sets
+    PUSH_CONTEMPT_LANG=it; the tests on Italian set it themselves."""
+    monkeypatch.setenv("PUSH_CONTEMPT_LANG", "en")
+
+
+@pytest.fixture(autouse=True)
+def _verifica_tls_di_base(monkeypatch):
+    """The developer's .env may turn TLS verification off locally: tests use the default."""
+    monkeypatch.delenv("WP_VERIFY_TLS", raising=False)

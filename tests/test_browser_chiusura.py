@@ -179,7 +179,7 @@ def test_prepara_chiude_il_browser_e_ricorda_la_modifica(finto):
     assert finto.tutto_chiuso()
     assert risultato["stato"] == "in_attesa_di_conferma"
     assert risultato["prezzo_attuale"] == "10,00"
-    assert "browser e' stato chiuso" in risultato["nota"]
+    assert "browser has been closed" in risultato["nota"]
     assert browser_tools._in_sospeso["prodotto_id"] == 42
     assert browser_tools._in_sospeso["prezzo_campo"] == "12,50"
 
@@ -217,7 +217,7 @@ def test_conferma_non_salva_se_il_prezzo_e_cambiato_nel_frattempo(finto):
     risultato = browser_tools.conferma_modifica_in_corso()
 
     assert risultato["stato"] == "annullato"
-    assert "e' cambiato" in risultato["nota"]
+    assert "changed after the preparation" in risultato["nota"]
     assert "click:#publish" not in pagina.eventi
     assert not any(e.startswith("fill:") for e in pagina.eventi)
     assert finto.tutto_chiuso()
@@ -254,7 +254,7 @@ def test_una_modifica_scaduta_non_si_conferma_e_non_apre_il_browser(finto, monke
 
     risultato = browser_tools.conferma_modifica_in_corso()
 
-    assert "scaduta" in risultato["nota"]
+    assert "expired" in risultato["nota"]
     assert len(finto.browsers) == aperti_prima
     assert browser_tools._in_sospeso is None
 

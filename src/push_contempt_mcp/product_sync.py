@@ -1,11 +1,11 @@
-"""Scansione della cartella prodotti locale e confronto con il catalogo WooCommerce.
+"""Scan of the local products folder and comparison with the WooCommerce catalog.
 
-Solo lettura: non crea né modifica nulla. Struttura attesa
-`<cartella>/<Categoria>/<Prodotto>/` con le foto e un file .txt in testo
-libero (descrizione/prezzo). Qui c'è solo la parte deterministica (scansione
-filesystem, confronto nomi col DB): l'estrazione del prezzo dal testo e la
-scrittura della descrizione impaginata sono un compito per l'AI che chiama
-questo tool e poi `crea_prodotto`, non per questo modulo.
+Read-only: it creates or changes nothing. Expected structure
+`<folder>/<Category>/<Product>/` with the photos and a free-text .txt file
+(description/price). Only the deterministic part is here (filesystem scan,
+comparison of names with the DB): extracting the price from the text and writing
+the laid-out description are a job for the AI that calls this tool and then
+`crea_prodotto`, not for this module.
 """
 
 import re
@@ -20,10 +20,10 @@ FILE_IGNORATI = {"media_ids.json"}
 
 
 def _normalizza_nome(nome: str) -> str:
-    """Nome comparabile: minuscolo, senza accenti, solo lettere/numeri.
+    """Comparable name: lowercase, without accents, letters/digits only.
 
-    Evita che un prodotto già caricato con una grafia leggermente diversa
-    (maiuscole, accenti, punteggiatura) risulti "nuovo" solo per questo.
+    It prevents a product already uploaded with a slightly different spelling
+    (case, accents, punctuation) from showing up as "new" just for that.
     """
     nome = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]", "", nome.lower())
@@ -35,8 +35,8 @@ def _nomi_prodotti_esistenti() -> set[str]:
 
 
 def _file_prodotto(cartella: Path) -> tuple[list[str], str | None]:
-    """Foto e testo dentro la cartella di un prodotto, ignorando file di
-    servizio (nascosti, script .py, media_ids.json, __pycache__...)."""
+    """Photos and text inside a product's folder, ignoring service files
+    (hidden, .py scripts, media_ids.json, __pycache__...)."""
     immagini: list[str] = []
     testo: str | None = None
     for voce in sorted(cartella.iterdir()):
@@ -57,22 +57,22 @@ def _sottocartelle(cartella: Path) -> list[Path]:
 
 
 def _ha_file_prodotto(cartella: Path) -> bool:
-    """La cartella ha foto o un file .txt (i file di un prodotto)."""
+    """The folder has photos or a .txt file (a product's files)."""
     immagini, testo = _file_prodotto(cartella)
     return bool(immagini) or testo is not None
 
 
 def _contiene_prodotti(cartella: Path) -> bool:
-    """La cartella, o una cartella sotto di lei, e' un prodotto."""
+    """The folder, or a folder below it, is a product."""
     return _ha_file_prodotto(cartella) or any(
         _contiene_prodotti(f) for f in _sottocartelle(cartella)
     )
 
 
 def _cerca_prodotti(cartella: Path, percorso: list[str], trovati: list, da_controllare: list):
-    """Visita l'albero: una cartella con foto o .txt e' un prodotto e il percorso delle
-    cartelle sopra di lei e' il suo percorso di categorie; una cartella con solo
-    sottocartelle e' una categoria. Casi dubbi vanno in `da_controllare`."""
+    """Walk the tree: a folder with photos or .txt is a product and the path of the
+    folders above it is its category path; a folder with only subfolders is a
+    category. Doubtful cases go in `da_controllare`."""
     for sub in _sottocartelle(cartella):
         nuovo = [*percorso, sub.name]
         figli = _sottocartelle(sub)
@@ -83,18 +83,18 @@ def _cerca_prodotti(cartella: Path, percorso: list[str], trovati: list, da_contr
             da_controllare.append(
                 {
                     "cartella": str(sub),
-                    "motivo": "Ha foto o testo e anche sottocartelle con altri prodotti: non so "
-                    "se e' un prodotto o una categoria. Separa le due cose.",
+                    "motivo": "It has photos or text and also subfolders with other products: "
+                    "I cannot tell whether it is a product or a category. Separate the two.",
                 }
             )
         elif ha_file or (not figli and percorso):
-            # Un prodotto (anche una cartella vuota, che segnaliamo piu' sotto).
+            # A product (even an empty folder, which we report further down).
             if not percorso:
                 da_controllare.append(
                     {
                         "cartella": str(sub),
-                        "motivo": "E' un prodotto fuori da una cartella di categoria: mettilo "
-                        "dentro la cartella della sua categoria.",
+                        "motivo": "It is a product outside a category folder: put it "
+                        "inside its category's folder.",
                     }
                 )
             else:
@@ -104,7 +104,7 @@ def _cerca_prodotti(cartella: Path, percorso: list[str], trovati: list, da_contr
 
 
 def _nome_in_conflitto(percorso: list[str], conflitti: list[dict]) -> list[str]:
-    """I nomi di categoria in conflitto fra cartelle che toccano questo percorso."""
+    """The category names in conflict among folders that touch this path."""
 
     def chiave(testo: str) -> str:
         return " ".join(testo.lower().split())
@@ -118,39 +118,39 @@ def _nome_in_conflitto(percorso: list[str], conflitti: list[dict]) -> list[str]:
 
 
 def scansiona_cartella_prodotti(percorso_cartella: str) -> dict:
-    """Confronta la cartella dei prodotti con il catalogo WooCommerce e divide i prodotti
-    trovati in nuovi e già presenti.
+    """Compare the products folder with the WooCommerce catalog and split the
+    products found into new and already present.
 
-    La struttura delle cartelle rispecchia l'albero delle categorie di WooCommerce, a
-    qualsiasi profondità: `<cartella>/Indumenti/Magliette/Maglietta rossa/` (con foto e
-    un .txt) è il prodotto «Maglietta rossa» nella categoria Magliette, dentro Indumenti.
-    Una cartella con foto o .txt è un prodotto; le cartelle sopra, fino alla radice, sono
-    il suo `percorso_categoria`. Il confronto coi prodotti esistenti è per nome
-    normalizzato (minuscolo, senza accenti/punteggiatura) e ignora il cestino.
+    The folder structure mirrors the WooCommerce category tree, at any depth:
+    `<folder>/Indumenti/Magliette/Maglietta rossa/` (with photos and a .txt) is the
+    product "Maglietta rossa" in the category Magliette, inside Indumenti. A folder
+    with photos or a .txt is a product; the folders above it, up to the root, are its
+    `percorso_categoria`. The comparison with existing products is by normalized name
+    (lowercase, without accents/punctuation) and ignores the trash.
 
-    Non crea né modifica nulla. Per ciascun prodotto nuovo restituisce i materiali grezzi
-    (categoria, percorso di categorie, percorsi immagini, testo non interpretato): tocca a
-    chi chiama questo tool leggere il testo, capire prezzo e descrizione, e poi chiamare
-    `crea_prodotto` (passando `percorso_categoria`) — non è un'estrazione deterministica,
-    quindi questo tool non ci prova.
+    It creates or changes nothing. For each new product it returns the raw materials
+    (category, category path, image paths, uninterpreted text): it is up to whoever
+    calls this tool to read the text, work out price and description, and then call
+    `crea_prodotto` (passing `percorso_categoria`) - it is not a deterministic
+    extraction, so this tool does not try.
 
-    Unica eccezione: la riga `varianti: Colore: Nero, Bianco | Memoria: 256 GB, 512 GB`
-    (se c'e' nel testo) viene letta qui in modo deterministico e restituita in `varianti`
-    (`riga`, `attributi`, `errori`); senza la riga `varianti` e' None e le eventuali
-    varianti sono da ricavare dal testo. Per un prodotto con varianti si usa
-    `crea_prodotto_variabile`.
+    The only exception: the line `varianti: Colore: Nero, Bianco | Memoria: 256 GB, 512 GB`
+    (if it is in the text) is read here deterministically and returned in `varianti`
+    (`riga`, `attributi`, `errori`); without the `varianti` line it is None and any
+    variations are to be worked out from the text. For a product with variations
+    `crea_prodotto_variabile` is used.
 
-    CATEGORIE: un nome di categoria deve esistere UNA volta sola in tutto l'albero. Il
-    tool confronta i percorsi con le categorie del sito (`piano_categorie`: per ogni livello
-    esiste / da_creare / conflitto) e segnala in `problemi_categorie` e in `avviso` i casi
-    in cui lo stesso nome compare in due punti (fra le cartelle o fra cartelle e sito):
-    per quei prodotti non creare niente e riporta il problema all'utente. Le cartelle dubbie
-    (file e sottocartelle insieme, prodotto senza categoria) sono in `da_controllare` e non
-    vanno caricate.
+    CATEGORIES: a category name must exist ONCE in the whole tree. The tool compares
+    the paths with the site's categories (`piano_categorie`: for each level
+    esiste / da_creare / conflitto) and reports in `problemi_categorie` and in `avviso`
+    the cases where the same name appears in two places (among the folders or between
+    folders and the site): for those products create nothing and report the problem to
+    the user. Doubtful folders (files and subfolders together, a product without a
+    category) are in `da_controllare` and must not be uploaded.
     """
     radice = Path(percorso_cartella)
     if not radice.is_dir():
-        return {"errore": f"Cartella non trovata: {percorso_cartella}"}
+        return {"errore": f"Folder not found: {percorso_cartella}"}
 
     esistenti = _nomi_prodotti_esistenti()
     trovati: list[tuple[Path, list[str]]] = []
@@ -176,7 +176,7 @@ def scansiona_cartella_prodotti(percorso_cartella: str) -> dict:
                 "varianti": varianti_dal_testo(testo),
                 "avviso": None
                 if (immagini and testo)
-                else "Mancano foto o il file .txt: controllare prima di caricare.",
+                else "Photos or the .txt file are missing: check before uploading.",
             }
         )
 
@@ -191,8 +191,8 @@ def scansiona_cartella_prodotti(percorso_cartella: str) -> dict:
 
 
 def _confronta_categorie(nuovi: list[dict]) -> dict:
-    """Confronta i percorsi di categorie dei prodotti nuovi con l'albero del sito (una
-    sola chiamata al plugin, sola lettura) e segna i prodotti con un problema."""
+    """Compare the category paths of the new products with the site's tree (a
+    single call to the plugin, read-only) and flag the products with a problem."""
     if not nuovi:
         return {"categorie_da_creare": [], "conflitti_categorie": []}
     percorsi = []
@@ -201,14 +201,14 @@ def _confronta_categorie(nuovi: list[dict]) -> dict:
             percorsi.append(prodotto["percorso_categoria"])
     try:
         verifica = product_tools.verifica_categorie(percorsi)
-    except Exception as errore:  # noqa: BLE001 - la scansione resta utile anche senza il confronto
+    except Exception as errore:  # noqa: BLE001 - the scan stays useful even without the comparison
         for prodotto in nuovi:
             prodotto["piano_categorie"] = None
             prodotto["problemi_categorie"] = []
         return {
             "categorie_da_creare": [],
             "conflitti_categorie": [],
-            "avviso_categorie": f"Confronto con le categorie del sito non riuscito: {errore}",
+            "avviso_categorie": f"Comparison with the site's categories failed: {errore}",
         }
 
     piani = {tuple(voce["percorso"]): voce for voce in verifica["percorsi"]}
@@ -218,11 +218,11 @@ def _confronta_categorie(nuovi: list[dict]) -> dict:
         voce = piani.get(tuple(prodotto["percorso_categoria"]), {"livelli": [], "errori": []})
         problemi = list(voce["errori"])
         for nome in _nome_in_conflitto(prodotto["percorso_categoria"], conflitti):
-            problemi.append(f"Il nome «{nome}» compare in piu' punti delle cartelle.")
+            problemi.append(f"The name «{nome}» appears in several places in the folders.")
         prodotto["piano_categorie"] = voce["livelli"]
         prodotto["problemi_categorie"] = problemi
         if problemi:
-            prodotto["avviso"] = "PROBLEMA CON LE CATEGORIE, non caricare: " + " ".join(problemi)
+            prodotto["avviso"] = "CATEGORY PROBLEM, do not upload: " + " ".join(problemi)
         for livello in voce["livelli"]:
             if livello["stato"] == "da_creare" and livello["percorso"] not in da_creare:
                 da_creare.append(livello["percorso"])

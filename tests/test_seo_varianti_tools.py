@@ -153,8 +153,8 @@ def test_titolo_e_parola_chiave_che_citano_una_sola_variante():
     avvisi = valida_testi_variabile(
         "Felpa nero grigio M L", "Felpa Nero", "felpa grigio", ATTRIBUTI
     )
-    assert any("titolo seo cita solo una variante (nero)" in a.lower() for a in avvisi)
-    assert any("parola chiave focus cita solo una variante (grigio)" in a.lower() for a in avvisi)
+    assert any("the seo title names only one variation (nero)" in a.lower() for a in avvisi)
+    assert any("the focus keyword names only one variation (grigio)" in a.lower() for a in avvisi)
 
 
 def test_un_attributo_con_un_solo_valore_non_fa_scattare_il_titolo():

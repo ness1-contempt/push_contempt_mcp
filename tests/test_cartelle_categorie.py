@@ -68,7 +68,7 @@ def test_prodotto_fuori_da_una_categoria_va_da_controllare(tmp_path):
 
     assert [p["nome"] for p in risultato["nuovi"]] == ["Nubia"]
     assert len(risultato["da_controllare"]) == 1
-    assert "fuori da una cartella di categoria" in risultato["da_controllare"][0]["motivo"]
+    assert "outside a category folder" in risultato["da_controllare"][0]["motivo"]
 
 
 def test_cartella_con_file_e_sottocartelle_di_prodotti_va_da_controllare(tmp_path):
@@ -79,7 +79,7 @@ def test_cartella_con_file_e_sottocartelle_di_prodotti_va_da_controllare(tmp_pat
     risultato = _scansiona(tmp_path)
 
     assert [p["nome"] for p in risultato["nuovi"]] == ["Nubia"]
-    assert "prodotto o una categoria" in risultato["da_controllare"][0]["motivo"]
+    assert "product or a category" in risultato["da_controllare"][0]["motivo"]
 
 
 def test_cartella_vuota_a_fondo_albero_e_un_prodotto_con_avviso_e_una_categoria_vuota_si_ignora(
@@ -91,7 +91,7 @@ def test_cartella_vuota_a_fondo_albero_e_un_prodotto_con_avviso_e_una_categoria_
     risultato = _scansiona(tmp_path)
 
     assert [p["nome"] for p in risultato["nuovi"]] == ["Tavolo vuoto"]
-    assert "Mancano foto" in risultato["nuovi"][0]["avviso"]
+    assert "Photos or the .txt file are missing" in risultato["nuovi"][0]["avviso"]
 
 
 def test_i_prodotti_gia_presenti_si_riconoscono_a_qualsiasi_profondita(tmp_path, monkeypatch):
@@ -144,7 +144,7 @@ def test_un_conflitto_col_sito_segnala_il_prodotto_e_non_gli_altri(tmp_path, mon
 
     nuovi = {p["nome"]: p for p in _scansiona(tmp_path)["nuovi"]}
 
-    assert nuovi["Maglietta rossa"]["avviso"].startswith("PROBLEMA CON LE CATEGORIE, non caricare")
+    assert nuovi["Maglietta rossa"]["avviso"].startswith("CATEGORY PROBLEM, do not upload")
     assert "Abbigliamento > Magliette" in nuovi["Maglietta rossa"]["problemi_categorie"][0]
     assert nuovi["Nubia"]["avviso"] is None
     assert nuovi["Nubia"]["problemi_categorie"] == []
@@ -170,7 +170,7 @@ def test_lo_stesso_nome_in_due_rami_delle_cartelle_segnala_i_prodotti_coinvolti(
     risultato = _scansiona(tmp_path)
     nuovi = {p["nome"]: p for p in risultato["nuovi"]}
 
-    assert "«Magliette» compare in piu' punti" in nuovi["A"]["problemi_categorie"][0]
+    assert "«Magliette» appears in several places" in nuovi["A"]["problemi_categorie"][0]
     assert nuovi["B"]["problemi_categorie"]
     assert nuovi["Nubia"]["problemi_categorie"] == []
     assert risultato["conflitti_categorie"] == conflitti
@@ -187,7 +187,7 @@ def test_se_il_confronto_col_sito_fallisce_la_scansione_resta_utile(tmp_path, mo
     risultato = _scansiona(tmp_path)
 
     assert [p["nome"] for p in risultato["nuovi"]] == ["Nubia"]
-    assert "non riuscito" in risultato["avviso_categorie"]
+    assert "failed" in risultato["avviso_categorie"]
     assert risultato["nuovi"][0]["piano_categorie"] is None
 
 

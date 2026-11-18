@@ -1,49 +1,28 @@
-"""SEO delle varianti di un prodotto variabile: client sottile della REST API
-del plugin push_contempt (vedi includes/Rest/SeoVariantiController.php), stesso
-schema di alt_tools.py, piu' il controllo dei testi di un variabile.
+"""SEO of a variable product's variations: thin client of the push_contempt
+plugin's REST API (see includes/Rest/SeoVariantiController.php), same pattern as
+alt_tools.py, plus the check of a variable product's texts.
 
-Solo I/O e controlli: cosa scrivere nelle descrizioni lo decide chi chiama il
-tool. Una variante non ha un indirizzo suo: la pagina che si posiziona e' quella
-del padre, quindi i testi delle varianti servono alla pagina e ai dati
-strutturati (che il plugin genera da solo, senza tool).
+I/O and checks only: what to write in the descriptions is decided by whoever
+calls the tool. A variation has no address of its own: the page that ranks is the
+parent's, so the variations' texts serve the page and the structured data (which
+the plugin generates by itself, without a tool).
 """
 
-import os
 import re
 
-import requests
-from dotenv import load_dotenv
-
-load_dotenv()
-
-
-def _auth() -> tuple[str, str]:
-    return (os.environ["WP_APP_USER"], os.environ["WP_APP_PASSWORD"])
-
-
-def _url() -> str:
-    return f"{os.environ['WP_SITE_URL']}/wp-json/push-contempt/v1/seo/varianti"
-
-
-def _messaggio(risposta: requests.Response) -> str:
-    try:
-        return risposta.json().get("message", risposta.text)
-    except ValueError:
-        return risposta.text
+from push_contempt_mcp import rest
 
 
 def leggi_seo_varianti(prodotto_id: int) -> dict:
-    """Attributi e varianti di un prodotto variabile (prezzo, SKU, immagine,
-    descrizione) con i problemi SEO trovati dal plugin."""
-    risposta = requests.get(
-        _url(),
+    """Attributes and variations of a variable product (price, SKU, image,
+    description) with the SEO problems found by the plugin."""
+    risposta = rest.get(
+        "seo/varianti",
         params={"id": prodotto_id},
-        auth=_auth(),
-        verify=False,  # certificato self-signed in locale, vedi inventory_tools.py
         timeout=15,
     )
     if risposta.status_code in (400, 404):
-        return {"errore": _messaggio(risposta)}
+        return {"errore": rest.messaggio(risposta)}
     risposta.raise_for_status()
     return risposta.json()
 
@@ -51,39 +30,35 @@ def leggi_seo_varianti(prodotto_id: int) -> dict:
 def aggiorna_seo_varianti(
     prodotto_id: int, varianti: list[dict], solo_anteprima: bool = False
 ) -> dict:
-    """Riscrive descrizione e/o SKU delle varianti indicate, ognuna
-    `{"id": int, "descrizione": str, "sku": str}` (descrizione e sku sono
-    facoltativi; gli id vengono da leggi_seo_varianti). Se una variante non e'
-    del prodotto o uno SKU e' gia' in uso non si scrive niente. Restituisce
-    prima/dopo per ogni campo cambiato."""
+    """Rewrite the description and/or SKU of the given variations, each
+    `{"id": int, "descrizione": str, "sku": str}` (descrizione and sku are
+    optional; the ids come from leggi_seo_varianti). If a variation is not the
+    product's or an SKU is already in use nothing is written. Returns
+    before/after for each changed field."""
     for variante in varianti:
         if not isinstance(variante.get("id"), int):
-            return {"errore": 'Ogni variante va data come {"id": numero, "descrizione": testo}.'}
+            return {"errore": 'Give each variation as {"id": number, "descrizione": text}.'}
         if "descrizione" not in variante and "sku" not in variante:
             return {
-                "errore": f"La variante {variante['id']} non ha niente da scrivere: "
-                "servono `descrizione` e/o `sku`."
+                "errore": f"Variation {variante['id']} has nothing to write: "
+                "`descrizione` and/or `sku` are required."
             }
         for campo in ("descrizione", "sku"):
             if campo in variante and not isinstance(variante[campo], str):
-                return {
-                    "errore": f"`{campo}` della variante {variante['id']} deve essere un testo."
-                }
-    risposta = requests.post(
-        _url(),
+                return {"errore": f"`{campo}` of variation {variante['id']} must be a text."}
+    risposta = rest.post(
+        "seo/varianti",
         json={"id": prodotto_id, "varianti": varianti, "solo_anteprima": solo_anteprima},
-        auth=_auth(),
-        verify=False,
         timeout=30,
     )
     if risposta.status_code in (400, 404, 409):
-        return {"errore": _messaggio(risposta)}
+        return {"errore": rest.messaggio(risposta)}
     risposta.raise_for_status()
     return {"stato": "anteprima" if solo_anteprima else "aggiornato", **risposta.json()}
 
 
 def _contiene_parola(testo: str, valore: str) -> bool:
-    """Il valore come parola intera ("L" non e' in "felpa"), senza badare alle maiuscole."""
+    """The value as a whole word ("L" is not in "wool"), ignoring case."""
     return (
         re.search(r"(?<![\w])" + re.escape(valore.strip()) + r"(?![\w])", testo, re.IGNORECASE)
         is not None
@@ -96,11 +71,11 @@ def valida_testi_variabile(
     frase_chiave_focus: str,
     attributi: list[dict],
 ) -> list[str]:
-    """Avvisi sui testi di un variabile prima di crearlo: gli stessi due
-    problemi che il plugin segnala poi sul prodotto vivo (valori che nella
-    descrizione non compaiono; titolo SEO o parola chiave che citano una sola
-    variante). `attributi` e' `[{"nome": "Colore", "valori": ["Nero", "Bianco"]}]`.
-    Lista vuota se va tutto bene."""
+    """Warnings about a variable product's texts before creating it: the same two
+    problems the plugin later reports on the live product (values that do not
+    appear in the description; SEO title or keyword that name a single
+    variation). `attributi` is `[{"nome": "Colore", "valori": ["Nero", "Bianco"]}]`.
+    Empty list if all is well."""
     avvisi: list[str] = []
     testo = re.sub(r"<[^>]+>", " ", descrizione)
 
@@ -112,14 +87,14 @@ def valida_testi_variabile(
     ]
     if mancano:
         avvisi.append(
-            "Valori delle varianti che nella descrizione non compaiono ("
+            "Variation values that do not appear in the description ("
             + "; ".join(mancano)
-            + "): chi li cerca non trova parole corrispondenti. Citali nel testo, in modo naturale."
+            + "): people searching for them find no matching words. Mention them naturally."
         )
 
     for nome_campo, campo in (
-        ("Il titolo SEO", titolo_seo),
-        ("La parola chiave focus", frase_chiave_focus),
+        ("The SEO title", titolo_seo),
+        ("The focus keyword", frase_chiave_focus),
     ):
         citati = [
             valore.strip().lower()
@@ -130,7 +105,7 @@ def valida_testi_variabile(
         ]
         if citati:
             avvisi.append(
-                f"{nome_campo} cita solo una variante ({', '.join(citati)}): la pagina e' una sola "
-                "per tutte le varianti, quel testo la farebbe sembrare solo quella."
+                f"{nome_campo} names only one variation ({', '.join(citati)}): there is a single "
+                "page for all the variations, that text would make it look like only that one."
             )
     return avvisi

@@ -61,7 +61,7 @@ def test_normalizza_url_aggiunge_https_e_rifiuta_schemi_strani():
 )
 def test_rifiuta_reti_private(monkeypatch, indirizzo):
     monkeypatch.setattr(competitor_seo, "_risolvi", lambda host: [indirizzo])
-    with pytest.raises(ErroreAnalisi, match="rete privata"):
+    with pytest.raises(ErroreAnalisi, match="private or local network"):
         _controlla_destinazione("https://esempio.it")
 
 
@@ -103,7 +103,7 @@ def test_scarica_grezzo_rifiuta_redirect_verso_altro_dominio(monkeypatch):
         "get",
         lambda url, **kw: _RispostaHttpFinta(302, {"Location": "https://altro.example/"}),
     )
-    with pytest.raises(ErroreAnalisi, match="altro dominio"):
+    with pytest.raises(ErroreAnalisi, match="another domain"):
         _scarica_grezzo("https://esempio.it/", "esempio.it")
 
 
@@ -115,7 +115,7 @@ def test_scarica_grezzo_ricontrolla_la_destinazione_a_ogni_redirect(monkeypatch)
         "get",
         lambda url, **kw: _RispostaHttpFinta(301, {"Location": "https://www.esempio.it/"}),
     )
-    with pytest.raises(ErroreAnalisi, match="rete privata"):
+    with pytest.raises(ErroreAnalisi, match="private or local network"):
         _scarica_grezzo("https://esempio.it/", "esempio.it")
 
 
@@ -126,7 +126,7 @@ def test_scarica_grezzo_rifiuta_contenuti_non_testuali(monkeypatch):
         "get",
         lambda url, **kw: _RispostaHttpFinta(200, {"Content-Type": "image/png"}, b"\x89PNG"),
     )
-    with pytest.raises(ErroreAnalisi, match="non testuale"):
+    with pytest.raises(ErroreAnalisi, match="non-text content"):
         _scarica_grezzo("https://esempio.it/x.png", "esempio.it")
 
 
@@ -190,7 +190,7 @@ def test_robots_assente_non_pone_restrizioni(monkeypatch):
 
 def test_robots_con_errore_del_server_ferma_l_analisi(monkeypatch):
     _sito_finto(monkeypatch, {"https://esempio.it/robots.txt": (503, "")})
-    with pytest.raises(ErroreAnalisi, match="robots.txt non leggibile"):
+    with pytest.raises(ErroreAnalisi, match="robots.txt not readable"):
         _Scaricatore("https://esempio.it/").carica_robots()
 
 
@@ -451,7 +451,7 @@ def test_analizza_seo_sito_costruisce_il_report(monkeypatch):
     assert prodotti["h2_ricorrenti"] == [{"testo": "scheda tecnica", "pagine": 3}]
     assert report["riepilogo_per_tipo"]["categoria"]["dati_strutturati"] == {"CollectionPage": 3}
     assert {"termine": "negozio", "pagine": 13} in report["parole_nei_titoli"]
-    assert "originali" in report["nota_uso"]
+    assert "original" in report["nota_uso"]
 
 
 def test_il_report_ha_estratti_vocabolario_e_stile_senza_il_template(monkeypatch):
@@ -524,7 +524,7 @@ def test_analizza_seo_sito_senza_sitemap_usa_i_link_della_home(monkeypatch):
     report = analizza_seo_sito(base)
 
     assert report["sitemap"]["indirizzo"] is None
-    assert any("Nessuna sitemap" in a for a in report["avvisi"])
+    assert any("No sitemap" in a for a in report["avvisi"])
     assert (report["campione"]["categorie"], report["campione"]["prodotti"]) == (1, 1)
 
 
@@ -565,7 +565,7 @@ def test_analizza_seo_sito_errori_prevedibili_diventano_un_risultato(monkeypatch
 
     # home che risponde 500
     _sito_finto(monkeypatch, {"https://esempio.it/": (500, "")})
-    assert analizza_seo_sito("https://esempio.it") == {"errore": "Pagina iniziale: HTTP 500"}
+    assert analizza_seo_sito("https://esempio.it") == {"errore": "Start page: HTTP 500"}
 
     # URL non valido
     assert "errore" in analizza_seo_sito("ftp://esempio.it")
@@ -578,7 +578,7 @@ def test_analizza_seo_sito_rifiuta_localhost(monkeypatch):
 
     risultato = analizza_seo_sito("http://localhost:8080")
 
-    assert "rete privata" in risultato["errore"]
+    assert "private or local network" in risultato["errore"]
     assert chiamate == []
 
 
@@ -598,14 +598,14 @@ def test_analizza_seo_sito_segnala_pagine_segnaposto(monkeypatch):
     _sito_finto(monkeypatch, sito)
     report = analizza_seo_sito("https://esempio.it")
 
-    avviso = next(a for a in report["avvisi"] if "segnaposto" in a)
+    avviso = next(a for a in report["avvisi"] if "placeholder" in a)
     assert "Grandi cose all'orizzonte" in avviso
 
 
 def test_analizza_seo_sito_non_segnala_segnaposto_su_pagine_normali(monkeypatch):
     _sito_finto(monkeypatch, _negozio_finto())
     report = analizza_seo_sito("https://esempio.it")
-    assert not any("segnaposto" in a for a in report["avvisi"])
+    assert not any("placeholder" in a for a in report["avvisi"])
 
 
 def _sito_con_limiti(monkeypatch, risposte: dict[str, list[_Risposta]]):
@@ -670,7 +670,7 @@ def test_429_a_meta_analisi_ferma_il_campione_e_restituisce_il_parziale(monkeypa
 
     report = analizza_seo_sito("https://esempio.it")
 
-    assert any("mi sono fermato" in a for a in report["avvisi"])
+    assert any("I stopped" in a for a in report["avvisi"])
     assert report["campione"]["prodotti"] == 0  # non ha proseguito oltre il 429
     assert report["campione"]["pagine_saltate"][-1]["url"] == cat
     assert not any("/prodotto/" in r for r in richieste)
@@ -681,14 +681,14 @@ def test_l_analisi_salva_i_testi_per_il_controllo_di_somiglianza(monkeypatch):
 
     report = analizza_seo_sito("https://esempio.it")
 
-    assert "Testi salvati in locale" in report["controllo_somiglianza"]
+    assert "Texts saved locally" in report["controllo_somiglianza"]
     riferimenti = text_similarity.carica_riferimenti("esempio.it")
     prodotto = next(
         r for r in riferimenti if r["fonte"] == "https://esempio.it/prodotto/telefono-1/"
     )
     assert "descrizione propria con dettagli unici" in prodotto["testo"]
     assert "Spedizione gratuita" not in prodotto["testo"]  # il template non e' un riferimento
-    assert any(r["fonte"].endswith("telefono-1/ (titolo)") for r in riferimenti)
+    assert any(r["fonte"].endswith("telefono-1/ (title)") for r in riferimenti)
 
     # un testo ricalcato da una pagina analizzata viene riconosciuto, uno originale no
     copiato = text_similarity.controlla(
@@ -710,7 +710,7 @@ def test_se_la_cache_non_e_scrivibile_l_analisi_riesce_e_lo_dice(monkeypatch, tm
     report = analizza_seo_sito("https://esempio.it")
 
     assert "errore" not in report
-    assert "Testi non salvati" in report["controllo_somiglianza"]
+    assert "Texts not saved" in report["controllo_somiglianza"]
 
 
 # --- trasporto curl (scelta esplicita dell'utente) --------------------------
@@ -735,7 +735,7 @@ def test_separa_risposta_curl_salta_le_risposte_provvisorie():
 
 
 def test_separa_risposta_curl_rifiuta_output_non_http():
-    with pytest.raises(ErroreAnalisi, match="non riconosciuta"):
+    with pytest.raises(ErroreAnalisi, match="not recognized"):
         competitor_seo._separa_risposta_curl(b"qualcosa che non e' http")
 
 
@@ -784,7 +784,7 @@ def test_richiesta_curl_senza_curl_installato(monkeypatch):
         raise FileNotFoundError
 
     monkeypatch.setattr(competitor_seo.subprocess, "Popen", popen_che_fallisce)
-    with pytest.raises(ErroreAnalisi, match="curl non e' installato"):
+    with pytest.raises(ErroreAnalisi, match="curl is not installed"):
         competitor_seo._richiesta_curl("https://esempio.it/")
 
 
@@ -872,7 +872,7 @@ def test_pagine_salvate_analisi_senza_rete(monkeypatch, tmp_path):
     assert report["sito"] == "https://esempio.it"
     assert (report["campione"]["categorie"], report["campione"]["prodotti"]) == (1, 4)
     assert {p["tipo"] for p in report["pagine"]} == {"home", "categoria", "prodotto"}
-    assert any("pagine salvate" in a for a in report["avvisi"])
+    assert any("pages saved by the user" in a for a in report["avvisi"])
     prodotto = next(p for p in report["pagine"] if p["url"].endswith("telefono-1/"))
     assert "descrizione propria con dettagli unici" in prodotto["estratto"]
     assert "Spedizione gratuita" not in prodotto["estratto"]
@@ -894,12 +894,12 @@ def test_pagine_salvate_accetta_anche_file_singoli_e_deduce_il_tipo_dai_dati(tmp
     assert report["sito"] == "https://esempio.it"
     assert report["pagine"][0]["tipo"] == "prodotto"  # dal JSON-LD Product
     assert report["pagine"][0]["url"].startswith("file://")
-    assert any("non dichiarano il proprio indirizzo" in a for a in report["avvisi"])
+    assert any("do not declare their own address" in a for a in report["avvisi"])
 
 
 def test_pagine_salvate_errori_prevedibili(tmp_path):
     assert (
-        "non e' un file .html"
+        "not an .html/.htm file"
         in competitor_seo.analizza_pagine_salvate([str(tmp_path / "non_esiste.html")])["errore"]
     )
     altro = tmp_path / "note.txt"
@@ -907,7 +907,7 @@ def test_pagine_salvate_errori_prevedibili(tmp_path):
     assert "errore" in competitor_seo.analizza_pagine_salvate([str(altro)])
     vuota = tmp_path / "vuota"
     vuota.mkdir()
-    assert "Nessun file .html" in competitor_seo.analizza_pagine_salvate([str(vuota)])["errore"]
+    assert "No .html file" in competitor_seo.analizza_pagine_salvate([str(vuota)])["errore"]
 
 
 def test_varianti_di_lingua_non_occupano_il_campione():
@@ -994,7 +994,7 @@ def test_429_con_browser_attivo_aspetta_il_retry_after_e_passa_al_browser(monkey
 
     assert "errore" not in report
     assert report["metodo"] == "browser"
-    assert any("perche' il sito rifiuta" in a for a in report["avvisi"])
+    assert any("because the site rejects" in a for a in report["avvisi"])
     assert richieste.count("https://esempio.it/") == 1  # HTTP: una richiesta, senza nuovo tentativo
     assert pause == [60.0]  # si aspetta quanto chiesto dal sito prima del browser
     assert uso["istanze"] == 1 and uso["chiuso"] == 1
@@ -1029,7 +1029,7 @@ def test_se_anche_il_browser_e_respinto_si_suggeriscono_le_pagine_salvate(monkey
 
     errore = analizza_seo_sito("https://esempio.it", usa_browser=True)["errore"]
 
-    assert "Anche con un browser" in errore and "analizza_pagine_salvate" in errore
+    assert "Even with a browser" in errore and "analizza_pagine_salvate" in errore
     assert uso["chiuso"] == 1  # il browser si chiude comunque
 
 
@@ -1041,8 +1041,8 @@ def test_home_costruita_con_javascript_passa_al_browser(monkeypatch):
     report = analizza_seo_sito("https://esempio.it", usa_browser=True)
 
     assert report["metodo"] == "browser"
-    assert not any(a.startswith("La home ha quasi nessun testo") for a in report["avvisi"])
-    assert any("sembrano costruite con JavaScript" in a for a in report["avvisi"])
+    assert not any(a.startswith("The home page has almost no text") for a in report["avvisi"])
+    assert any("seem to be built with JavaScript" in a for a in report["avvisi"])
     assert report["campione"]["prodotti"] > 0
 
 
@@ -1054,7 +1054,7 @@ def test_se_il_browser_non_riesce_resta_il_report_http_con_un_avviso(monkeypatch
     report = analizza_seo_sito("https://esempio.it", usa_browser=True)
 
     assert report["metodo"] == "http"
-    assert any("Provato anche con il browser, senza riuscirci" in a for a in report["avvisi"])
+    assert any("Also tried with the browser, without success" in a for a in report["avvisi"])
     assert any("JavaScript" in a for a in report["avvisi"])
 
 
@@ -1153,11 +1153,11 @@ def test_browser_rifiuta_redirect_verso_altro_dominio_e_reti_private(monkeypatch
         },
     )
     browser = competitor_seo._Browser()
-    with pytest.raises(ErroreAnalisi, match="altro dominio"):
+    with pytest.raises(ErroreAnalisi, match="another domain"):
         browser.scarica("https://esempio.it/vai", "esempio.it")
 
     monkeypatch.setattr(competitor_seo, "_risolvi", lambda host: ["10.0.0.5"])
-    with pytest.raises(ErroreAnalisi, match="rete privata"):
+    with pytest.raises(ErroreAnalisi, match="private or local network"):
         browser.scarica("https://interno.example/", "interno.example")
 
 
@@ -1167,7 +1167,7 @@ def test_browser_non_disponibile_da_un_errore_chiaro(monkeypatch):
 
     monkeypatch.setattr(competitor_seo, "_avvia_playwright", avvio_che_fallisce)
     monkeypatch.setattr(competitor_seo, "_risolvi", lambda host: ["93.184.216.34"])
-    with pytest.raises(ErroreAnalisi, match="Browser non disponibile"):
+    with pytest.raises(ErroreAnalisi, match="Browser not available"):
         competitor_seo._Browser().scarica("https://esempio.it/", "esempio.it")
 
 
@@ -1187,14 +1187,14 @@ def test_il_report_include_la_valutazione_per_area(monkeypatch):
         "tecnico",
     }
     assert valutazione["pagine_valutate"] == len(report["pagine"])
-    assert "non e' vincolante" in valutazione["nota"]
+    assert "not binding" in valutazione["nota"]
     criteri_tecnici = [c["criterio"] for c in valutazione["aree"]["tecnico"]["criteri"]]
     assert "sitemap" in criteri_tecnici and "HTTPS" in criteri_tecnici
     # le prove sono quelle dei dati: titoli tutti diversi, ma di 28 caratteri (sotto i 30)
     n = len(report["pagine"])
     prove = {c["criterio"]: c["evidenza"] for c in valutazione["aree"]["titoli"]["criteri"]}
-    assert prove["titoli diversi fra loro"] == f"titoli distinti: {n} su {n}"
-    assert "titoli fra 30 e 60 caratteri: 0 su" in prove["lunghezza adatta"]
+    assert prove["titles different from each other"] == f"distinct titles: {n} out of {n}"
+    assert "titles of 30-60 characters: 0 out of" in prove["suitable length"]
 
 
 def test_la_valutazione_delle_pagine_salvate_salta_sitemap_e_https(tmp_path):
@@ -1202,7 +1202,7 @@ def test_la_valutazione_delle_pagine_salvate_salta_sitemap_e_https(tmp_path):
 
     criteri_tecnici = [c["criterio"] for c in report["valutazione"]["aree"]["tecnico"]["criteri"]]
     assert "sitemap" not in criteri_tecnici and "HTTPS" not in criteri_tecnici
-    assert "indirizzo canonico" in criteri_tecnici
+    assert "canonical address" in criteri_tecnici
 
 
 def test_le_parole_proprie_escludono_il_template(monkeypatch):
@@ -1259,11 +1259,9 @@ def test_senza_indirizzi_noti_si_campiona_il_gruppo_piu_numeroso_della_sitemap(m
 
     assert report["campione"]["prodotti"] == 10
     assert report["sitemap"]["url_trovati"]["prodotti"] == 20  # le 2 di un altro dominio no
-    assert any(
-        "gruppo piu' numeroso della sitemap (/scheda-auto/, 20" in a for a in report["avvisi"]
-    )
+    assert any("largest group in the sitemap (/scheda-auto/, 20" in a for a in report["avvisi"])
     assert all(p["url"] in schede or p["tipo"] == "home" for p in report["pagine"])
-    assert report["valutazione"]["affidabilita"] == "adeguata"
+    assert report["valutazione"]["affidabilita"] == "adequate"
     assert not any("altro-dominio" in r for r in richieste)  # non si esce dal dominio indicato
 
 
@@ -1291,7 +1289,7 @@ def test_con_la_sola_home_il_report_non_da_un_punteggio_complessivo(monkeypatch)
     report = analizza_seo_sito("https://esempio.it")
 
     assert report["valutazione"]["punteggio"] is None
-    assert report["valutazione"]["affidabilita"] == "bassa"
+    assert report["valutazione"]["affidabilita"] == "low"
     assert report["valutazione"]["aree"]["titoli"]["punteggio"] is not None
 
 
@@ -1483,7 +1481,7 @@ def test_il_report_mostra_la_composizione_e_segnala_gli_indirizzi_404(monkeypatc
     report = analizza_seo_sito("https://esempio.it")
 
     assert report["campione"]["composizione"]["prodotto"] == {"prodotto": 8}
-    assert any("rispondono 404" in a and "sitemap non e' aggiornata" in a for a in report["avvisi"])
+    assert any("answer 404" in a and "sitemap is not up to date" in a for a in report["avvisi"])
     assert any(s["motivo"] == "HTTP 404" for s in report["campione"]["pagine_saltate"])
 
 
@@ -1529,14 +1527,14 @@ def test_indirizzo_di_una_pagina_di_categoria_campiona_dai_suoi_link(monkeypatch
     )
 
     assert "errore" not in report
-    assert report["perimetro"] == "pagina /it/category/telefoni-1001.html"
+    assert report["perimetro"] == "page /it/category/telefoni-1001.html"
     assert report["pagine"][0]["tipo"] == "sezione"
     assert (report["campione"]["categorie"], report["campione"]["prodotti"]) == (3, 12)
     campionati = {p["url"] for p in report["pagine"][1:]}
     assert campionati == set(prodotti) | set(sottocategorie)
     assert not any("_tv-" in r for r in richieste)  # nessun prodotto dalla sitemap
     assert not any(r.endswith("sitemap.xml") for r in richieste)  # e nemmeno scaricata
-    assert any("pagina di categoria" in a for a in report["avvisi"])
+    assert any("category page" in a for a in report["avvisi"])
     assert "it" not in report["campione"]["composizione"]["prodotto"]  # il prefisso /it/ si salta
 
 
@@ -1567,7 +1565,7 @@ def test_browser_visibile_implica_il_browser_e_si_avvia_con_la_finestra(monkeypa
 
     assert report["metodo"] == "browser"
     assert uso["visibile"] == [True]
-    assert any("con la finestra visibile" in a for a in report["avvisi"])
+    assert any("with the window visible" in a for a in report["avvisi"])
 
 
 def test_il_browser_normale_resta_senza_finestra(monkeypatch):
@@ -1600,7 +1598,7 @@ def test_il_trasporto_browser_chiede_la_finestra_solo_se_visibile(monkeypatch):
     monkeypatch.setattr(competitor_seo, "_avvia_playwright", avvio_finto)
     monkeypatch.setattr(competitor_seo, "_risolvi", lambda host: ["93.184.216.34"])
     for visibile in (False, True):
-        with pytest.raises(ErroreAnalisi, match="Browser non disponibile"):
+        with pytest.raises(ErroreAnalisi, match="Browser not available"):
             competitor_seo._Browser(visibile).scarica("https://esempio.it/", "esempio.it")
     assert richieste == [False, True]
 
@@ -1655,10 +1653,10 @@ def test_se_sotto_il_percorso_non_c_e_niente_si_usano_i_link_della_pagina(monkey
 
     report = analizza_seo_sito(elenco, max_prodotti=30)
 
-    assert report["perimetro"] == "pagina /it-it/l/smartphone/6c29-0010"
+    assert report["perimetro"] == "page /it-it/l/smartphone/6c29-0010"
     assert (report["campione"]["categorie"], report["campione"]["prodotti"]) == (3, 14)
     assert {p["url"] for p in report["pagine"][1:]} == set(prodotti) | set(liste)
-    assert any("collegati da quella pagina" in a for a in report["avvisi"])
+    assert any("linked from that page" in a for a in report["avvisi"])
     assert elenco not in [
         p["url"] for p in report["pagine"][1:]
     ]  # la pagina iniziale non si ripete
@@ -1674,7 +1672,7 @@ def test_con_prodotti_sotto_il_percorso_non_si_passa_ai_link(monkeypatch):
     report = analizza_seo_sito("https://esempio.it/telefonia/")
 
     assert report["perimetro"] == "/telefonia"
-    assert not any("collegati da quella pagina" in a for a in report["avvisi"])
+    assert not any("linked from that page" in a for a in report["avvisi"])
 
 
 def test_composizione_salta_anche_il_prefisso_lingua_con_paese():

@@ -204,4 +204,4 @@ def test_crea_prodotto_con_immagine_inesistente_dice_di_che_file_si_tratta(monke
 
     assert risultato["creato"] is False
     assert "non-esiste.jpg" in risultato["errore"]
-    assert "computer dove gira il server" in risultato["errore"]
+    assert "computer where the MCP server runs" in risultato["errore"]

@@ -1,47 +1,36 @@
-"""Creazione prodotto WooCommerce: client sottile della REST API del plugin
-push_contempt (vedi includes/Rest/ProdottiController.php) - stesso principio
-di inventory_tools.py e pricing_tools.py.
+"""WooCommerce product creation: thin client of the push_contempt plugin's REST
+API (see includes/Rest/ProdottiController.php) - same principle as
+inventory_tools.py and pricing_tools.py.
 
-Il prodotto nasce sempre in BOZZA (status=draft): la creazione non pubblica
-nulla, resta da rivedere e pubblicare da wp-admin (o, su richiesta esplicita
-dell'utente e con la sua conferma, con `pubblica_prodotti`). `prodotti_in_bozza` legge
-quella lista (lo stato "draft" stesso e' il promemoria persistente, nessun
-tracciamento a parte).
+The product is always born as a DRAFT (status=draft): creation publishes
+nothing, it stays to be reviewed and published from wp-admin (or, at the user's
+explicit request and with their confirmation, with `pubblica_prodotti`).
+`prodotti_in_bozza` reads that list (the "draft" status itself is the persistent
+reminder, no separate tracking).
 """
 
 import mimetypes
-import os
 from pathlib import Path
 
 import requests
-from dotenv import load_dotenv
 
-from push_contempt_mcp import seo_tools, seo_varianti_tools, varianti
-
-load_dotenv()
-
-
-def _auth() -> tuple[str, str]:
-    return (os.environ["WP_APP_USER"], os.environ["WP_APP_PASSWORD"])
+from push_contempt_mcp import rest, seo_tools, seo_varianti_tools, varianti
 
 
 def _carica_immagine(percorso: str) -> int:
-    """Carica un'immagine su /wp/v2/media (endpoint nativo di WordPress,
-    stesso meccanismo gia' usato da Prodotti/carica_immagini.py nella vecchia
-    skill sincronizza-prodotti-woocommerce) e restituisce l'attachment ID.
+    """Upload an image to /wp/v2/media (WordPress's native endpoint) and return
+    the attachment ID.
     """
-    site = os.environ["WP_SITE_URL"]
     file_path = Path(percorso)
     mime_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
-    risposta = requests.post(
-        f"{site}/wp-json/wp/v2/media",
+    risposta = rest.post(
+        "media",
+        namespace="wp/v2",
         headers={
             "Content-Disposition": f'attachment; filename="{file_path.name}"',
             "Content-Type": mime_type,
         },
         data=file_path.read_bytes(),
-        auth=_auth(),
-        verify=False,  # certificato self-signed in locale, vedi inventory_tools.py
         timeout=30,
     )
     risposta.raise_for_status()
@@ -60,22 +49,23 @@ def crea_prodotto(
     meta_description: str,
     percorso_categoria: list[str] | None = None,
 ) -> dict:
-    """Crea un prodotto WooCommerce in BOZZA (titolo, descrizione, prezzo,
-    categoria, immagini), con SEO e ALT immagini gia' impostati: resta solo
-    da rivedere e pubblicare da wp-admin o con `pubblica_prodotti` (vedi `prodotti_in_bozza`).
+    """Create a WooCommerce product AS A DRAFT (title, description, price,
+    category, images), with SEO and image ALT already set: it only remains to
+    review and publish it from wp-admin or with `pubblica_prodotti` (see
+    `prodotti_in_bozza`).
 
-    `percorsi_immagini[0]` diventa l'immagine in evidenza, le altre vanno
-    nella galleria. `alt_immagini` deve avere un elemento per ogni immagine
-    (stesso ordine di percorsi_immagini). Il prezzo va scritto con il punto
-    come decimale. La risposta include `avvisi_seo`: se non vuoto, la
-    descrizione non rispetta ancora densita' della frase chiave, sottotitoli
-    o link interni - da sistemare prima di pubblicare.
+    `percorsi_immagini[0]` becomes the featured image, the others go in the
+    gallery. `alt_immagini` must have one element for each image (same order as
+    percorsi_immagini). The price must be written with a dot as the decimal
+    separator. The response includes `avvisi_seo`: if not empty, the description
+    does not yet respect the focus keyword density, the subheadings or the
+    internal links - to be fixed before publishing.
     """
     if len(alt_immagini) != len(percorsi_immagini):
         raise ValueError(
-            f"alt_immagini ({len(alt_immagini)} elementi) deve avere la stessa "
-            f"lunghezza di percorsi_immagini ({len(percorsi_immagini)} elementi): "
-            "un ALT per ogni immagine, stesso ordine."
+            f"alt_immagini ({len(alt_immagini)} elements) must have the same "
+            f"length as percorsi_immagini ({len(percorsi_immagini)} elements): "
+            "one ALT per image, same order."
         )
 
     attachment_ids, errore = _carica_immagini(percorsi_immagini)
@@ -95,7 +85,7 @@ def crea_prodotto(
         "parola_chiave_focus": frase_chiave_focus,
     }
     if attachment_ids:
-        # Senza immagini la chiave non va mandata: un null non e' un intero (400 dal plugin).
+        # Without images the key must not be sent: a null is not an integer (400 from the plugin).
         corpo["immagine_evidenza_id"] = attachment_ids[0]
 
     risultato = _invia_creazione(corpo)
@@ -105,20 +95,18 @@ def crea_prodotto(
 
 
 def _percorso(percorso_categoria: list[str] | None) -> dict:
-    """Il percorso di categorie (dalla radice alla categoria del prodotto) da mandare al
-    plugin, oppure niente se non c'e': allora vale la categoria singola di sempre."""
+    """The category path (from the root to the product's category) to send to the
+    plugin, or nothing if there is none: then the usual single category applies."""
     return {"percorso_categoria": list(percorso_categoria)} if percorso_categoria else {}
 
 
 def verifica_categorie(percorsi: list[list[str]]) -> dict:
-    """Chiede al plugin cosa farebbe con questi percorsi di categorie rispetto all'albero
-    del sito: per ognuno i livelli (esiste / da_creare / conflitto) e gli errori, piu' i nomi
-    che compaiono in punti diversi. Sola lettura: non crea niente."""
-    risposta = requests.post(
-        f"{os.environ['WP_SITE_URL']}/wp-json/push-contempt/v1/categorie/verifica",
+    """Ask the plugin what it would do with these category paths with respect to the
+    site's tree: for each one the levels (esiste / da_creare / conflitto) and the
+    errors, plus the names that appear in different places. Read-only: it creates nothing."""
+    risposta = rest.post(
+        "categorie/verifica",
         json={"percorsi": percorsi},
-        auth=_auth(),
-        verify=False,
         timeout=30,
     )
     risposta.raise_for_status()
@@ -126,53 +114,38 @@ def verifica_categorie(percorsi: list[list[str]]) -> dict:
 
 
 def _carica_immagini(percorsi: list[str]) -> tuple[list[int], dict | None]:
-    """Carica le immagini e restituisce i loro id, oppure un errore leggibile."""
+    """Upload the images and return their ids, or a readable error."""
     try:
         return [_carica_immagine(percorso) for percorso in percorsi], None
     except FileNotFoundError as errore:
         return [], {
-            "errore": f"Immagine non trovata: {errore.filename}. I percorsi vanno indicati "
-            "come sono sul computer dove gira il server MCP.",
+            "errore": f"Image not found: {errore.filename}. Paths must be given "
+            "as they are on the computer where the MCP server runs.",
             "creato": False,
         }
     except requests.RequestException as errore:
         return [], {
-            "errore": f"Caricamento di un'immagine non riuscito: {_dettaglio(errore)}",
+            "errore": f"Uploading an image failed: {rest.dettaglio(errore)}",
             "creato": False,
         }
 
 
 def _invia_creazione(corpo: dict) -> dict:
-    """Manda la richiesta di creazione al plugin: la risposta, o un errore con il
-    messaggio vero di WordPress invece di un'eccezione generica."""
-    site = os.environ["WP_SITE_URL"]
+    """Send the creation request to the plugin: the response, or an error with
+    WordPress's real message instead of a generic exception."""
     try:
-        risposta = requests.post(
-            f"{site}/wp-json/push-contempt/v1/prodotti",
+        risposta = rest.post(
+            "prodotti",
             json=corpo,
-            auth=_auth(),
-            verify=False,
             timeout=60,
         )
         risposta.raise_for_status()
     except requests.RequestException as errore:
         return {
-            "errore": f"Creazione del prodotto non riuscita: {_dettaglio(errore)}",
+            "errore": f"Product creation failed: {rest.dettaglio(errore)}",
             "creato": False,
         }
     return risposta.json()
-
-
-def _dettaglio(errore: requests.RequestException) -> str:
-    """Stato e messaggio che manda WordPress, non solo "400 Client Error"."""
-    risposta = getattr(errore, "response", None)
-    if risposta is None:
-        return str(errore)
-    try:
-        messaggio = risposta.json().get("message", risposta.text)
-    except ValueError:
-        messaggio = risposta.text
-    return f"HTTP {risposta.status_code}: {messaggio}"
 
 
 def crea_prodotto_variabile(
@@ -190,26 +163,26 @@ def crea_prodotto_variabile(
     anteprima: bool = True,
     percorso_categoria: list[str] | None = None,
 ) -> dict:
-    """Crea un prodotto WooCommerce VARIABILE in bozza, con una variante per ogni
-    combinazione dei valori degli attributi, tutte allo stesso `prezzo_regolare`
-    e senza gestione scorte. Gli attributi arrivano in uno di due modi (esattamente
-    uno): `riga_varianti`, la riga del file di testo letta cosi' com'e', oppure
-    `attributi`, un dizionario nome -> valori ricavato dall'assistente.
+    """Create a VARIABLE WooCommerce product as a draft, with one variation for each
+    combination of the attribute values, all at the same `prezzo_regolare` and
+    without stock management. The attributes arrive in one of two ways (exactly
+    one): `riga_varianti`, the text file's line read as it is, or `attributi`, a
+    name -> values dictionary worked out by the assistant.
 
-    Con `anteprima=True` (predefinito) NON si scrive niente, nemmeno immagini o
-    categoria: si restituisce l'elenco delle varianti che nascerebbero. Con
-    `anteprima=False` si crea davvero.
+    With `anteprima=True` (default) NOTHING is written, not even images or
+    category: the list of variations that would be created is returned. With
+    `anteprima=False` it is really created.
     """
     if (attributi is None) == (riga_varianti is None):
         return {
-            "errore": "Indica gli attributi in uno solo dei due modi: "
-            "`attributi` oppure `riga_varianti`.",
+            "errore": "Give the attributes in only one of the two ways: "
+            "`attributi` or `riga_varianti`.",
             "creato": False,
         }
     if len(alt_immagini) != len(percorsi_immagini):
         return {
-            "errore": f"alt_immagini ({len(alt_immagini)} elementi) deve avere la stessa lunghezza "
-            f"di percorsi_immagini ({len(percorsi_immagini)} elementi).",
+            "errore": f"alt_immagini ({len(alt_immagini)} elements) must be the same length "
+            f"as percorsi_immagini ({len(percorsi_immagini)} elements).",
             "creato": False,
         }
 
@@ -217,7 +190,7 @@ def crea_prodotto_variabile(
         letti = varianti.analizza_riga_varianti(riga_varianti)
         if letti["errori"]:
             return {
-                "errore": "La riga delle varianti non e' scritta nel formato previsto: "
+                "errore": "The variations line is not written in the expected format: "
                 + " ".join(letti["errori"]),
                 "formato": "varianti: Colore: Nero, Bianco | Memoria: 256 GB, 512 GB",
                 "creato": False,
@@ -245,8 +218,8 @@ def crea_prodotto_variabile(
         mancanti = [percorso for percorso in percorsi_immagini if not Path(percorso).is_file()]
         if mancanti:
             return {
-                "errore": f"Immagine non trovata: {mancanti[0]}. I percorsi vanno indicati "
-                "come sono sul computer dove gira il server MCP.",
+                "errore": f"Image not found: {mancanti[0]}. Paths must be given "
+                "as they are on the computer where the MCP server runs.",
                 "creato": False,
             }
         risultato = _invia_creazione({**corpo, "solo_anteprima": True})
@@ -259,9 +232,9 @@ def crea_prodotto_variabile(
                 descrizione, titolo_seo, frase_chiave_focus, elenco
             )
             risultato["prossimo_passo"] = (
-                "Nessun prodotto creato. Mostra all'utente queste varianti. "
-                "Se le hai ricavate tu dal testo, aspetta il suo ok; "
-                "poi richiama con anteprima=False."
+                "No product created. Show the user these variations. "
+                "If you worked them out yourself from the text, wait for their ok; "
+                "then call again with anteprima=False."
             )
         return risultato
 
@@ -283,13 +256,10 @@ def crea_prodotto_variabile(
 
 
 def prodotti_in_bozza() -> list[dict]:
-    """Prodotti creati in bozza, in attesa di revisione/pubblicazione da
-    wp-admin (piu' recenti prima)."""
-    site = os.environ["WP_SITE_URL"]
-    risposta = requests.get(
-        f"{site}/wp-json/push-contempt/v1/prodotti/bozze",
-        auth=_auth(),
-        verify=False,
+    """Products created as drafts, awaiting review/publication from
+    wp-admin (most recent first)."""
+    risposta = rest.get(
+        "prodotti/bozze",
         timeout=10,
     )
     risposta.raise_for_status()
@@ -297,20 +267,17 @@ def prodotti_in_bozza() -> list[dict]:
 
 
 def elenco_prodotti(ricerca: str = "", limite: int = 20) -> list[dict]:
-    """Catalogo WooCommerce (titolo, sku, prezzo, scorte) via la REST API del
-    plugin push_contempt (vedi includes/Rest/ProdottiController.php),
-    cosi' funziona anche dove il DB non e' raggiungibile dall'esterno
-    (hosting condiviso di un cliente, es. Altervista).
+    """WooCommerce catalog (title, sku, price, stock) via the push_contempt
+    plugin's REST API (see includes/Rest/ProdottiController.php), so it also works
+    where the DB is not reachable from outside (a customer's shared hosting, e.g.
+    Altervista).
 
-    `ricerca` filtra per titolo (sottostringa, case-insensitive); vuoto =
-    tutti. `limite` negativo = nessun limite.
+    `ricerca` filters by title (substring, case-insensitive); empty =
+    all. Negative `limite` = no limit.
     """
-    site = os.environ["WP_SITE_URL"]
-    risposta = requests.get(
-        f"{site}/wp-json/push-contempt/v1/prodotti",
+    risposta = rest.get(
+        "prodotti",
         params={"ricerca": ricerca, "limite": limite},
-        auth=_auth(),
-        verify=False,
         timeout=10,
     )
     risposta.raise_for_status()

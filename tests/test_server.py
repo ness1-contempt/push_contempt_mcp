@@ -9,7 +9,6 @@ async def test_list_tools():
     async with Client(mcp) as client:
         result = await client.list_tools()
         assert {t.name for t in result.tools} == {
-            "somma",
             "leggi_brief_blog",
             "salva_brief_blog",
             "contesto_blog",
@@ -18,7 +17,6 @@ async def test_list_tools():
             "carica_immagine_blog",
             "crea_articolo_bozza",
             "aggiorna_articolo_bozza",
-            "saluta",
             "lista_prodotti",
             "crea_prodotto",
             "crea_prodotto_variabile",
@@ -62,19 +60,6 @@ async def test_list_tools():
         }
 
 
-async def test_somma():
-    async with Client(mcp) as client:
-        result = await client.call_tool("somma", {"a": 2, "b": 3})
-        assert not result.is_error
-        assert result.structured_content == {"result": 5}
-
-
-async def test_saluta_formale():
-    async with Client(mcp) as client:
-        result = await client.call_tool("saluta", {"nome": "admin", "formale": True})
-        assert result.content[0].text == "Buongiorno, ness1-contempt."
-
-
 def _json(risultato) -> dict:
     """Risultato di un tool che restituisce un dict: l'SDK lo manda come testo JSON."""
     assert not risultato.is_error
@@ -91,7 +76,7 @@ async def test_controlla_somiglianza_via_mcp(monkeypatch, tmp_path):
         assert not copia.is_error
         assert _json(copia)["punteggio"] == 9
         assert _json(copia)["accettabile"] is False
-        assert _json(copia)["fonti_piu_simili"][0]["fonte"] == "riferimento 1"
+        assert _json(copia)["fonti_piu_simili"][0]["fonte"] == "reference 1"
 
         diverso = await client.call_tool(
             "controlla_somiglianza",
@@ -103,7 +88,7 @@ async def test_controlla_somiglianza_via_mcp(monkeypatch, tmp_path):
         fuori_scala = await client.call_tool(
             "controlla_somiglianza", {"testo": testo, "riferimenti": [testo], "soglia": 10}
         )
-        assert _json(fuori_scala) == {"errore": "La soglia va da 0 a 9."}
+        assert _json(fuori_scala) == {"errore": "The threshold must be between 0 and 9."}
 
         senza_riferimenti = await client.call_tool("controlla_somiglianza", {"testo": testo})
         assert "analizza_seo_sito" in _json(senza_riferimenti)["errore"]

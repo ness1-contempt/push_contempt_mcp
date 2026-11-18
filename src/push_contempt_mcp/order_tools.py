@@ -1,32 +1,19 @@
-"""Consultazione ordini WooCommerce: client sottile della REST API del
-plugin push_contempt (vedi includes/Rest/OrdiniController.php). Sola lettura.
+"""WooCommerce order lookup: thin client of the push_contempt plugin's REST API
+(see includes/Rest/OrdiniController.php). Read-only.
 
-Stessa impostazione di sales_tools.py/inventory_tools.py: filtri, stati e
-formato dei dati vivono nel plugin PHP, qui si chiama solo l'endpoint.
+Same approach as sales_tools.py/inventory_tools.py: filters, statuses and data
+format live in the PHP plugin, here the endpoint is just called.
 """
 
-import os
-
-import requests
-from dotenv import load_dotenv
-
-load_dotenv()
+from push_contempt_mcp import rest
 
 
 def _get(percorso: str, params: dict | None = None) -> dict:
-    site = os.environ["WP_SITE_URL"]
-    risposta = requests.get(
-        f"{site}/wp-json/push-contempt/v1/{percorso}",
-        params=params,
-        auth=(os.environ["WP_APP_USER"], os.environ["WP_APP_PASSWORD"]),
-        # Certificato self-signed in locale, vedi inventory_tools.py.
-        verify=False,
-        timeout=15,
-    )
-    # Su 400/404 il plugin spiega il motivo (es. l'elenco degli stati validi):
-    # lo si propaga com'e', non il generico "400 Client Error".
+    risposta = rest.get(percorso, params=params, timeout=15)
+    # On 400/404 the plugin explains the reason (e.g. the list of valid statuses):
+    # it is passed on as it is, not the generic "400 Client Error".
     if risposta.status_code in (400, 404):
-        raise ValueError(risposta.json().get("message", risposta.text))
+        raise ValueError(rest.messaggio(risposta))
     risposta.raise_for_status()
     return risposta.json()
 
@@ -40,22 +27,21 @@ def lista_ordini(
     ordina: str = "desc",
     limite: int = 50,
 ) -> dict:
-    """Elenco ordini WooCommerce, filtrabile per stato e finestra temporale.
+    """List of WooCommerce orders, filterable by status and time window.
 
-    `stato`: uno o piu' stati WooCommerce separati da virgola, con lo slug
-    nativo (non esiste uno stato "evaso"): pending (in attesa di pagamento),
-    processing (in lavorazione), on-hold (in sospeso), completed
-    (completato), cancelled, refunded, failed. Vuoto = tutti gli stati.
-    `ultime_ore`: solo ordini creati nelle ultime N ore (24 = ultima giornata).
-    `piu_vecchi_di_ore`: solo ordini creati da piu' di N ore.
-    `da`/`a`: estremi (YYYY-MM-DD o YYYY-MM-DDTHH:MM, fuso del sito); `a` con la
-    sola data include tutta la giornata. I filtri di data si combinano
-    (intersezione). `ordina`: "desc" (piu' recenti prima) o "asc".
+    `stato`: one or more WooCommerce statuses separated by commas, with the native
+    slug (there is no "fulfilled" status): pending (awaiting payment),
+    processing, on-hold, completed, cancelled, refunded, failed. Empty = all
+    statuses.
+    `ultime_ore`: only orders created in the last N hours (24 = last day).
+    `piu_vecchi_di_ore`: only orders created more than N hours ago.
+    `da`/`a`: bounds (YYYY-MM-DD or YYYY-MM-DDTHH:MM, site time zone); `a` with a
+    date only includes the whole day. Date filters combine (intersection).
+    `ordina`: "desc" (most recent first) or "asc".
 
-    Restituisce totale_trovati (anche oltre `limite`, massimo 200) e, per ogni
-    ordine, numero, stato, data, totale, pagamento, citta' e prodotti: nessun
-    dato personale oltre alla citta'. Per i dettagli di un ordine usa
-    dettaglio_ordine.
+    Returns totale_trovati (also beyond `limite`, maximum 200) and, for each
+    order, number, status, date, total, payment, city and products: no personal
+    data other than the city. For the details of an order use dettaglio_ordine.
     """
     return _get(
         "ordini",
@@ -72,9 +58,9 @@ def lista_ordini(
 
 
 def dettaglio_ordine(ordine_id: int) -> dict:
-    """Dettaglio completo di un ordine: righe con id prodotto, importi (subtotale,
-    sconto, spedizione, tasse), date di pagamento e completamento, metodo di
-    spedizione, nota del cliente e DATI PERSONALI del cliente (nome, email,
-    telefono, indirizzi). Usalo solo quando serve davvero.
+    """Complete detail of an order: lines with product id, amounts (subtotal,
+    discount, shipping, taxes), payment and completion dates, shipping method,
+    customer note and the customer's PERSONAL DATA (name, email, phone,
+    addresses). Use it only when really needed.
     """
     return _get(f"ordini/{int(ordine_id)}")

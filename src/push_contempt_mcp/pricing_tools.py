@@ -1,45 +1,32 @@
-"""Aggiornamento prezzi in blocco: client sottile della REST API del plugin
-push_contempt (vedi includes/Rest/PrezziController.php) - stesso principio
-di inventory_tools.py.
+"""Bulk price update: thin client of the push_contempt plugin's REST API
+(see includes/Rest/PrezziController.php) - same principle as
+inventory_tools.py.
 
-A differenza della vecchia versione a SQL diretto, qui la scrittura passa
-dall'API nativa di WooCommerce (set_regular_price()->save()) lato plugin:
-niente piu' bisogno di replicare a mano _price/sconto attivo o la lookup
-table. La cache oggetti (dati interni di WooCommerce) si aggiorna da sola
-tramite i hook nativi, MA la page cache (HTML gia' renderizzato, servita
-ai visitatori) no: verificato dal vivo che senza cache_tools.purga_cache()
-il frontend continua a mostrare il prezzo vecchio anche con il DB gia'
-corretto - server.py chiama sempre la purge dopo questo tool, e va
-lasciata cosi'.
+The write goes through WooCommerce's native API (set_regular_price()->save())
+on the plugin side, which keeps _price, the active sale and the lookup table
+consistent by itself. The object cache
+(WooCommerce internal data) updates itself through the native hooks, BUT the
+page cache (already rendered HTML, served to visitors) does not: verified live
+that without cache_tools.purga_cache() the frontend keeps showing the old price
+even with the DB already correct - server.py always calls the purge after this
+tool, and it must stay that way.
 """
 
-import os
-
-import requests
-from dotenv import load_dotenv
-
-load_dotenv()
-
-
-def _auth() -> tuple[str, str]:
-    return (os.environ["WP_APP_USER"], os.environ["WP_APP_PASSWORD"])
+from push_contempt_mcp import rest
 
 
 def calcola_aggiornamento_prezzi(
     categoria: str, percentuale: float | None = None, delta: float | None = None
 ) -> dict:
-    """Prodotti semplici di una categoria (slug) con prezzo attuale e quello
-    calcolato (percentuale, es. 10/-15, oppure delta fisso in valuta,
-    es. -5: specificarne solo uno). Solo lettura - da far rivedere
-    all'utente prima di chiamare applica_aggiornamento_prezzi. I prodotti
-    variabili della categoria sono elencati a parte, esclusi dal calcolo.
+    """Simple products of a category (slug) with their current price and the
+    calculated one (percentage, e.g. 10/-15, or a fixed delta in currency,
+    e.g. -5: specify only one). Read-only - to be reviewed by the user
+    before calling applica_aggiornamento_prezzi. The category's variable
+    products are listed separately, excluded from the calculation.
     """
-    site = os.environ["WP_SITE_URL"]
-    risposta = requests.get(
-        f"{site}/wp-json/push-contempt/v1/prezzi/calcola",
+    risposta = rest.get(
+        "prezzi/calcola",
         params={"categoria": categoria, "percentuale": percentuale, "delta": delta},
-        auth=_auth(),
-        verify=False,  # certificato self-signed in locale, vedi inventory_tools.py
         timeout=10,
     )
     risposta.raise_for_status()
@@ -47,16 +34,13 @@ def calcola_aggiornamento_prezzi(
 
 
 def applica_aggiornamento_prezzi(aggiornamenti: list[dict]) -> dict:
-    """Scrive i nuovi prezzi (lista approvata, stessa forma dell'output di
-    calcola_aggiornamento_prezzi: ogni elemento serve `id` e
+    """Write the new prices (approved list, same shape as the output of
+    calcola_aggiornamento_prezzi: each element needs `id` and
     `prezzo_regolare_nuovo`).
     """
-    site = os.environ["WP_SITE_URL"]
-    risposta = requests.post(
-        f"{site}/wp-json/push-contempt/v1/prezzi/applica",
+    risposta = rest.post(
+        "prezzi/applica",
         json={"aggiornamenti": aggiornamenti},
-        auth=_auth(),
-        verify=False,
         timeout=30,
     )
     risposta.raise_for_status()

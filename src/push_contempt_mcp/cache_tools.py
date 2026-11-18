@@ -1,32 +1,28 @@
-"""Invalidazione della cache OpenLiteSpeed per l'ambiente di sviluppo locale (ols-docker-env).
+"""Emptying the site's caches after a write, so the change shows up online.
 
-Due livelli di cache separati, entrambi devono essere invalidati:
-1. Object cache (Redis, dietro il drop-in object-cache.php di LiteSpeed):
-   cache dei dati letti da WordPress (post, meta...). Una scrittura diretta
-   sul DB non passa da nessun hook che la invaliderebbe.
-2. Page cache (LSCache, file su disco nel container): cache dell'HTML
-   gia' renderizzato. Il purge "normale" (hook litespeed_purge_all, un
-   semplice docker restart) non basta, serve cancellare la cache su disco
-   E riavviare il container (vedi project_wp_cache_gotcha).
+Called by every tool that writes something visible on the site (price, description,
+SEO, publication) and by `purga_cache_sito`.
 
-L'ORDINE CONTA: va svuotato prima Redis e poi la page cache, non il
-contrario. Se si svuota prima la page cache, qualunque richiesta che la
-ripopola nel frattempo (un crawler di pre-warm, una visita reale) legge
-ancora dall'object cache vecchio e ci scrive dentro dati stale - esattamente
-il bug osservato svuotando le due cache nell'ordine sbagliato.
+1. **On any site**: the plugin's `POST /cache/svuota` route (includes/Rest/CacheController.php)
+   empties WordPress's object cache and then, if LiteSpeed Cache is installed, the page
+   cache. It runs inside the site, during a real HTTP request, so it works on any hosting.
+2. **Only in the ols-docker-env development environment** (`PUSH_CONTEMPT_CACHE_DOCKER=1`):
+   OpenLiteSpeed keeps a server-level page cache on disk that survives the normal purge, so
+   after the plugin's purge Redis is flushed and the on-disk cache deleted, with a restart
+   of the container. ORDER MATTERS: Redis (object cache) first, then the page cache;
+   the other way round a request in between fills the page cache again with stale data.
 
-Va chiamata da ogni tool che scrive qualcosa visibile sul frontend (prezzo,
-descrizione, SEO) invece di restare una nota manuale da ricordarsi.
-
-Specifico di questo ambiente dev (ols-docker-env): un'installazione sul
-hosting di un cliente probabilmente non ha questi container né questa
-cache - in quel caso purga_cache() fallisce in modo silenzioso (vedi sotto)
-e andra' ripensata una procedura adatta a quell'hosting.
+It never raises: the write that asked for the purge has succeeded anyway, a failure here
+only shows up as `cache_purgata: false` with `errore_cache`.
 """
 
 import logging
 import os
 import subprocess
+
+import requests
+
+from push_contempt_mcp import rest
 
 logger = logging.getLogger(__name__)
 
@@ -35,37 +31,40 @@ CONTAINER_REDIS = os.environ.get("REDIS_CONTAINER", "ols-docker-env-redis-1")
 CACHEDATA_PATH = "/usr/local/lsws/cachedata"
 
 
-def purga_cache() -> dict:
-    """Svuota prima l'object cache (Redis), poi la page cache (LSCache su
-    disco + restart del container) - l'ordine e' importante, vedi il
-    docstring del modulo.
+def _docker_attivo() -> bool:
+    return os.environ.get("PUSH_CONTEMPT_CACHE_DOCKER") == "1"
 
-    Non lancia eccezioni: la scrittura nel DB/wp-admin che ha richiesto la
-    purge e' comunque andata a buon fine anche se questa fallisce (container
-    non trovato, docker non raggiungibile, ...) - un fallimento qui non deve
-    far sembrare fallita l'operazione principale, risulta solo in
-    `cache_purgata: false`.
-    """
+
+def _svuota_dal_plugin() -> list[str]:
+    """The caches the plugin emptied (e.g. ["object_cache", "litespeed"])."""
+    risposta = rest.post("cache/svuota", timeout=30)
+    risposta.raise_for_status()
+    return list(risposta.json().get("cache", []))
+
+
+def _svuota_con_docker() -> None:
+    """Development environment only: Redis first, then the on-disk page cache + restart."""
+    for comando, attesa in (
+        (["docker", "exec", CONTAINER_REDIS, "redis-cli", "FLUSHALL"], 30),
+        (["docker", "exec", CONTAINER_LITESPEED, "sh", "-c", f"rm -rf {CACHEDATA_PATH}/*"], 30),
+        (["docker", "restart", CONTAINER_LITESPEED], 60),
+    ):
+        subprocess.run(comando, check=True, capture_output=True, timeout=attesa)
+
+
+def purga_cache() -> dict:
+    """Empty the site's caches; see the module docstring. Returns `cache_purgata` and the list
+    of `cache_svuotate`, or `errore_cache` if something failed."""
+    svuotate: list[str] = []
     try:
-        subprocess.run(
-            ["docker", "exec", CONTAINER_REDIS, "redis-cli", "FLUSHALL"],
-            check=True,
-            capture_output=True,
-            timeout=30,
-        )
-        subprocess.run(
-            ["docker", "exec", CONTAINER_LITESPEED, "sh", "-c", f"rm -rf {CACHEDATA_PATH}/*"],
-            check=True,
-            capture_output=True,
-            timeout=30,
-        )
-        subprocess.run(
-            ["docker", "restart", CONTAINER_LITESPEED],
-            check=True,
-            capture_output=True,
-            timeout=60,
-        )
-        return {"cache_purgata": True}
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError) as e:
-        logger.warning("Purge cache fallita: %s", e)
-        return {"cache_purgata": False, "errore_cache": str(e)}
+        svuotate += _svuota_dal_plugin()
+        if _docker_attivo():
+            _svuota_con_docker()
+            svuotate.append("docker_ols")
+    except requests.RequestException as errore:
+        logger.warning("Cache purge failed: %s", errore)
+        return {"cache_purgata": False, "errore_cache": rest.dettaglio(errore)}
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError) as errore:
+        logger.warning("Cache purge failed: %s", errore)
+        return {"cache_purgata": False, "cache_svuotate": svuotate, "errore_cache": str(errore)}
+    return {"cache_purgata": True, "cache_svuotate": svuotate}

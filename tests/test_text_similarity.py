@@ -30,7 +30,7 @@ def _cache_temporanea(monkeypatch, tmp_path):
 def test_testo_identico_e_copia():
     risultato = controlla(ORIGINALE, _ref())
     assert risultato["punteggio"] == 9
-    assert risultato["significato"] == "Copia."
+    assert risultato["significato"] == "Copy."
     assert risultato["copertura_percentuale"] == 100
 
 
@@ -86,7 +86,7 @@ def test_il_punteggio_non_cala_se_si_aggiunge_testo_proprio_al_copiato():
 def test_testo_troppo_corto():
     risultato = controlla("Solo tre parole", _ref())
     assert risultato["punteggio"] == 0
-    assert "troppo corto" in risultato["avviso"]
+    assert "too short" in risultato["avviso"]
 
 
 def test_soglia_decisa_dall_utilizzatore():
@@ -158,7 +158,7 @@ def test_salva_e_carica_i_riferimenti_di_un_sito():
     fonti = [r["fonte"] for r in carica_riferimenti("concorrente.it")]
     assert fonti == [
         "https://www.concorrente.it/p/1",
-        "https://www.concorrente.it/p/1 (titolo)",
+        "https://www.concorrente.it/p/1 (title)",
         "https://www.concorrente.it/p/1 (meta description)",
         "https://www.concorrente.it/p/2",
     ]
@@ -201,5 +201,5 @@ def test_il_testo_salvato_ha_un_tetto():
 
 def test_il_risultato_ricorda_che_il_punteggio_non_e_vincolante():
     for risultato in (controlla(ORIGINALE, _ref()), controlla("Poche parole qui", _ref())):
-        assert "non e' vincolante" in risultato["nota"]
-        assert "responsabilita'" in risultato["nota"]
+        assert "not binding" in risultato["nota"]
+        assert "responsibility" in risultato["nota"]

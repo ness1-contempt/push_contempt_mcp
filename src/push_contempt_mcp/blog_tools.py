@@ -1,73 +1,44 @@
-"""Blog: client sottile della REST API del plugin push_contempt (vedi
-includes/Rest/BlogController.php), stesso schema di product_tools.py.
+"""Blog: thin client of the push_contempt plugin's REST API (see
+includes/Rest/BlogController.php), same pattern as product_tools.py.
 
-Il plugin non usa l'AI: offre brief e contesto del negozio e un posto dove lasciare gli
-articoli, che nascono SEMPRE in bozza (la pubblicazione resta all'utente da wp-admin).
-La scrittura la fa l'assistente dell'utente; qui ci sono i tool per leggere il materiale,
-caricare le immagini e salvare l'articolo, piu' `valida_articolo`, i controlli on-page
-che non richiedono l'AI.
+The plugin does not use AI: it offers the shop's brief and context and a place to leave
+the articles, which are ALWAYS born as drafts (publishing is left to the user from wp-admin).
+The writing is done by the user's assistant; here are the tools to read the material,
+upload images and save the article, plus `valida_articolo`, the on-page checks
+that do not require AI.
 """
 
 import mimetypes
-import os
 import re
 from pathlib import Path
 
 import requests
-from dotenv import load_dotenv
 
+from push_contempt_mcp import rest
 from push_contempt_mcp.regole_blog import REGOLE_AEO_GEO
 
-load_dotenv()
-
-# Lunghezze consigliate da Yoast e dai motori di ricerca (caratteri).
+# Lengths recommended by Yoast and by search engines (characters).
 TITOLO_SEO_MAX = 60
 META_MIN = 120
 META_MAX = 160
-# Sotto questa quota della lunghezza chiesta nel brief l'articolo e' troppo corto.
+# Below this share of the length asked for in the brief the article is too short.
 QUOTA_LUNGHEZZA_MIN = 0.7
 
 _SEGNAPOSTO = re.compile(
-    r"lorem ipsum|\[(?:inserire|da completare|todo|link|fonte|prodotto)[^\]]*\]|\bTODO\b|\bXXX+\b",
+    r"lorem ipsum|\[(?:inserire|insert|da completare|to complete|todo|tbd|link|fonte|source"
+    r"|prodotto|product)[^\]]*\]|\bTODO\b|\bXXX+\b",
     re.IGNORECASE,
 )
 
 
-def _auth() -> tuple[str, str]:
-    return (os.environ["WP_APP_USER"], os.environ["WP_APP_PASSWORD"])
-
-
-def _url(percorso: str) -> str:
-    return f"{os.environ['WP_SITE_URL']}/wp-json/push-contempt/v1/{percorso}"
-
-
-def _dettaglio(errore: requests.RequestException) -> str:
-    """Stato e messaggio che manda WordPress, non solo "400 Client Error"."""
-    risposta = getattr(errore, "response", None)
-    if risposta is None:
-        return str(errore)
-    try:
-        messaggio = risposta.json().get("message", risposta.text)
-    except ValueError:
-        messaggio = risposta.text
-    return f"HTTP {risposta.status_code}: {messaggio}"
-
-
 def _chiama(metodo: str, percorso: str, **richiesta) -> dict | list:
-    """Chiama il plugin; un errore HTTP diventa `{"errore": ...}` con il messaggio vero
-    di WordPress (e `articolo_id` se e' un doppione), invece di un'eccezione generica."""
+    """Call the plugin; an HTTP error becomes `{"errore": ...}` with WordPress's real
+    message (and `articolo_id` if it is a duplicate), instead of a generic exception."""
     try:
-        risposta = requests.request(
-            metodo,
-            _url(percorso),
-            auth=_auth(),
-            verify=False,  # certificato self-signed in locale, vedi inventory_tools.py
-            timeout=60,
-            **richiesta,
-        )
+        risposta = rest.chiama(metodo, percorso, timeout=60, **richiesta)
         risposta.raise_for_status()
     except requests.RequestException as errore:
-        esito = {"errore": _dettaglio(errore)}
+        esito = {"errore": rest.dettaglio(errore)}
         corpo = getattr(getattr(errore, "response", None), "json", None)
         try:
             dati = corpo()["data"] if corpo else {}
@@ -80,17 +51,17 @@ def _chiama(metodo: str, percorso: str, **richiesta) -> dict | list:
 
 
 def _con_regole(brief: dict) -> dict:
-    """Aggiunge `regole_aeo_geo` al brief se l'opzione `ottimizza_aeo_geo` e' attiva: il
-    testo delle regole sta nel server, cosi' non dipende da nessun file dell'utente."""
+    """Add `regole_aeo_geo` to the brief if the `ottimizza_aeo_geo` option is on: the
+    rules' text lives in the server, so it does not depend on any user file."""
     if "errore" not in brief and brief.get("ottimizza_aeo_geo"):
         brief["regole_aeo_geo"] = REGOLE_AEO_GEO
     return brief
 
 
 def leggi_brief_blog() -> dict:
-    """Le indicazioni del negozio per il blog (argomento, pubblico, tono, lingua,
-    lunghezza, quanti articoli, categorie di prodotti, note, `ottimizza_aeo_geo`) e
-    `compilato`. Con l'ottimizzazione AEO/GEO attiva c'e' anche `regole_aeo_geo`."""
+    """The shop's guidelines for the blog (topic, audience, tone, language,
+    length, how many articles, product categories, notes, `ottimizza_aeo_geo`) and
+    `compilato`. With AEO/GEO optimization on there is also `regole_aeo_geo`."""
     return _con_regole(_chiama("GET", "blog/brief"))
 
 
@@ -105,7 +76,7 @@ def salva_brief_blog(
     note: str | None = None,
     ottimizza_aeo_geo: bool | None = None,
 ) -> dict:
-    """Aggiorna il brief: cambiano solo i campi passati, gli altri restano."""
+    """Update the brief: only the fields passed change, the others stay."""
     campi = {
         "argomento": argomento,
         "pubblico": pubblico,
@@ -123,8 +94,8 @@ def salva_brief_blog(
 
 
 def contesto_blog() -> dict:
-    """Negozio, brief, categorie di prodotti e del blog, prodotti piu' venduti (con
-    indirizzo e immagine) e articoli gia' presenti."""
+    """Shop, brief, product and blog categories, best-selling products (with
+    address and image) and articles already present."""
     contesto = _chiama("GET", "blog/contesto")
     if isinstance(contesto.get("brief"), dict):
         _con_regole(contesto["brief"])
@@ -132,56 +103,53 @@ def contesto_blog() -> dict:
 
 
 def lista_articoli(stato: str = "any", ricerca: str = "", limite: int = 50) -> list[dict] | dict:
-    """Articoli del blog (piu' recenti prima). `stato`: any, draft o publish."""
+    """Blog articles (most recent first). `stato`: any, draft or publish."""
     if stato not in ("any", "draft", "publish"):
-        return {"errore": 'Lo stato va scelto fra "any", "draft" e "publish".'}
+        return {"errore": 'The status must be one of "any", "draft" and "publish".'}
     return _chiama(
         "GET", "blog/articoli", params={"stato": stato, "ricerca": ricerca, "limite": limite}
     )
 
 
 def leggi_articolo(articolo_id: int) -> dict:
-    """Un articolo per intero: testo, categorie, tag e campi SEO."""
+    """A whole article: text, categories, tags and SEO fields."""
     return _chiama("GET", f"blog/articoli/{articolo_id}")
 
 
 def carica_immagine_blog(percorso: str, alt: str) -> dict:
-    """Carica un'immagine nella libreria media di WordPress (percorso sul computer
-    dove gira il server MCP) con il suo testo ALT e restituisce `{ id, url, alt }`:
-    `url` serve per metterla nel testo (<img src=...>), `id` per l'immagine in evidenza."""
+    """Upload an image to the WordPress media library (path on the computer
+    where the MCP server runs) with its ALT text and return `{ id, url, alt }`:
+    `url` is for putting it in the text (<img src=...>), `id` for the featured image."""
     if not alt.strip():
-        return {"errore": "Serve il testo ALT dell'immagine."}
+        return {"errore": "The image's ALT text is required."}
     file = Path(percorso)
     if not file.is_file():
         return {
-            "errore": f"Immagine non trovata: {percorso}. I percorsi vanno indicati come sono "
-            "sul computer dove gira il server MCP."
+            "errore": f"Image not found: {percorso}. Paths must be given as they are "
+            "on the computer where the MCP server runs."
         }
-    site = os.environ["WP_SITE_URL"]
     mime = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
     try:
-        risposta = requests.post(
-            f"{site}/wp-json/wp/v2/media",
+        risposta = rest.post(
+            "media",
+            namespace="wp/v2",
             headers={
                 "Content-Disposition": f'attachment; filename="{file.name}"',
                 "Content-Type": mime,
             },
             data=file.read_bytes(),
-            auth=_auth(),
-            verify=False,
             timeout=60,
         )
         risposta.raise_for_status()
         media = risposta.json()
-        requests.post(
-            f"{site}/wp-json/wp/v2/media/{media['id']}",
+        rest.post(
+            f"media/{media['id']}",
+            namespace="wp/v2",
             json={"alt_text": alt},
-            auth=_auth(),
-            verify=False,
             timeout=30,
         ).raise_for_status()
     except requests.RequestException as errore:
-        return {"errore": f"Caricamento dell'immagine non riuscito: {_dettaglio(errore)}"}
+        return {"errore": f"Uploading the image failed: {rest.dettaglio(errore)}"}
     return {"id": media["id"], "url": media.get("source_url"), "alt": alt}
 
 
@@ -196,9 +164,9 @@ def valida_articolo(
     ha_immagine_evidenza: bool = True,
     n_parole: int | None = None,
 ) -> list[str]:
-    """Controlli on-page che non servono all'AI: frase chiave nel testo e nei sottotitoli,
-    struttura, lunghezze di titolo SEO e meta description, link interni ed esterni,
-    segnaposto dimenticati. Restituisce gli avvisi da correggere (vuota se va bene)."""
+    """On-page checks that do not need the AI: focus phrase in the text and subheadings,
+    structure, SEO title and meta description lengths, internal and external links,
+    forgotten placeholders. Returns the warnings to fix (empty if all is well)."""
     avvisi: list[str] = []
     testo = re.sub(r"<[^>]+>", " ", contenuto)
     parole = n_parole if n_parole is not None else len(testo.split())
@@ -208,50 +176,48 @@ def valida_articolo(
         presenze = testo.lower().count(frase)
         if presenze < 2:
             avvisi.append(
-                f"La frase chiave '{frase_chiave_focus}' compare {presenze} volta/e: "
-                "usala almeno due volte in modo naturale."
+                f"The focus phrase '{frase_chiave_focus}' appears {presenze} time(s): "
+                "use it at least twice, naturally."
             )
         sottotitoli = re.findall(r"<h[23][^>]*>(.*?)</h[23]>", contenuto, re.IGNORECASE | re.DOTALL)
         if not any(frase in s.lower() for s in sottotitoli):
-            avvisi.append(f"Nessun H2/H3 contiene la frase chiave '{frase_chiave_focus}'.")
+            avvisi.append(f"No H2/H3 contains the focus phrase '{frase_chiave_focus}'.")
     else:
-        avvisi.append("Manca la frase chiave: serve per il SEO dell'articolo.")
+        avvisi.append("The focus phrase is missing: it is needed for the article's SEO.")
 
     if not re.search(r"<h2\b", contenuto, re.IGNORECASE):
-        avvisi.append("Nessun sottotitolo H2: dividi il testo in sezioni con titoli chiari.")
+        avvisi.append("No H2 subheading: split the text into sections with clear headings.")
     if re.search(r"<h1\b", contenuto, re.IGNORECASE):
-        avvisi.append("Nel testo c'e' un H1: il titolo dell'articolo e' gia' l'H1, usa H2 e H3.")
+        avvisi.append("There is an H1 in the text: the article title is already the H1, use H2/H3.")
 
     if lunghezza_attesa and parole < lunghezza_attesa * QUOTA_LUNGHEZZA_MIN:
         avvisi.append(
-            f"Il testo ha circa {parole} parole, il brief ne chiede circa {lunghezza_attesa}."
+            f"The text has about {parole} words, the brief asks for about {lunghezza_attesa}."
         )
 
     if not titolo_seo.strip():
-        avvisi.append("Manca il titolo SEO.")
+        avvisi.append("The SEO title is missing.")
     elif len(titolo_seo) > TITOLO_SEO_MAX:
         avvisi.append(
-            f"Il titolo SEO ha {len(titolo_seo)} caratteri: oltre {TITOLO_SEO_MAX} viene tagliato."
+            f"The SEO title has {len(titolo_seo)} characters: beyond {TITOLO_SEO_MAX} it gets cut."
         )
     if not meta_description.strip():
-        avvisi.append("Manca la meta description.")
+        avvisi.append("The meta description is missing.")
     elif not META_MIN <= len(meta_description) <= META_MAX:
         avvisi.append(
-            f"La meta description ha {len(meta_description)} caratteri: "
-            f"meglio fra {META_MIN} e {META_MAX}."
+            f"The meta description has {len(meta_description)} characters: "
+            f"better between {META_MIN} and {META_MAX}."
         )
 
     if n_link_interni == 0:
-        avvisi.append(
-            "Nessun link interno: collega almeno un prodotto o una categoria del negozio."
-        )
+        avvisi.append("No internal link: link at least one product or category of the shop.")
     if n_link_esterni == 0:
-        avvisi.append("Nessun link esterno: cita almeno una fonte autorevole (Yoast lo chiede).")
+        avvisi.append("No external link: cite at least one authoritative source (Yoast wants it).")
     if not ha_immagine_evidenza:
-        avvisi.append("Manca l'immagine in evidenza.")
+        avvisi.append("The featured image is missing.")
     if _SEGNAPOSTO.search(contenuto):
         avvisi.append(
-            "Nel testo c'e' un segnaposto da completare (lorem ipsum, [inserire...], TODO)."
+            "There is a placeholder to complete in the text (lorem ipsum, [insert...], TODO)."
         )
 
     return avvisi
@@ -266,7 +232,7 @@ def _con_avvisi(
     lunghezza_attesa: int | None,
     ha_immagine_evidenza: bool,
 ) -> dict:
-    """Aggiunge `avvisi` a una risposta riuscita del plugin."""
+    """Add `avvisi` to a successful plugin response."""
     if "errore" not in risultato:
         risultato["avvisi"] = valida_articolo(
             contenuto,
@@ -283,7 +249,7 @@ def _con_avvisi(
 
 
 def _corpo(**campi) -> dict:
-    """I campi valorizzati: quelli a None non si mandano (il plugin cambia solo quelli presenti)."""
+    """The fields with a value: None ones are not sent (the plugin changes only those present)."""
     return {nome: valore for nome, valore in campi.items() if valore is not None}
 
 
@@ -306,10 +272,10 @@ def crea_articolo_bozza(
     prodotti_ids: list[int] | None = None,
     consenti_duplicato: bool = False,
 ) -> dict:
-    """Crea un articolo del blog in BOZZA (mai pubblicato) e restituisce `articolo_id`,
-    `url_modifica`, i conteggi di parole e link e `avvisi` (controlli on-page da correggere
-    con aggiorna_articolo_bozza prima di consegnare). Un titolo gia' usato da un altro
-    articolo viene rifiutato (`articolo_id` dell'esistente nell'errore)."""
+    """Create a blog article AS A DRAFT (never published) and return `articolo_id`,
+    `url_modifica`, the word and link counts and `avvisi` (on-page checks to fix
+    with aggiorna_articolo_bozza before handing over). A title already used by another
+    article is rejected (the existing one's `articolo_id` in the error)."""
     risultato = _chiama(
         "POST",
         "blog/articoli",
@@ -351,8 +317,8 @@ def aggiorna_articolo_bozza(
     immagine_evidenza_id: int | None = None,
     prodotti_ids: list[int] | None = None,
 ) -> dict:
-    """Modifica una BOZZA (solo i campi passati); un articolo pubblicato viene rifiutato.
-    Rilegge l'articolo e restituisce gli `avvisi` aggiornati sul testo completo."""
+    """Edit a DRAFT (only the fields passed); a published article is rejected.
+    It re-reads the article and returns the updated `avvisi` on the complete text."""
     risultato = _chiama(
         "POST",
         f"blog/articoli/{articolo_id}",

@@ -1,24 +1,24 @@
-"""Controllo di somiglianza fra un testo nostro e i testi di un sito analizzato
-con analizza_seo_sito: rende verificabile la regola "ispirarsi, non copiare".
+"""Similarity check between our text and the texts of a site analyzed with
+analizza_seo_sito: it makes the rule "take inspiration, do not copy" verifiable.
 
-Il punteggio va da 0 (nessuna somiglianza) a 9 (copia) e si calcola con regole
-fisse, cosi' si puo' spiegare e ripetere:
-- si confrontano sequenze di almeno 5 parole consecutive (maiuscole e
-  punteggiatura ignorate);
-- "copertura" = quota delle parole del nostro testo che fanno parte di una
-  sequenza presente anche nei testi di riferimento;
-- "sequenza piu' lunga" = la piu' lunga serie di parole identiche;
-- il punteggio e' il piu' alto fra il livello della copertura e quello della
-  sequenza piu' lunga (vedi _livello_copertura e _livello_sequenza).
+The score goes from 0 (no similarity) to 9 (copy) and is calculated with fixed
+rules, so that it can be explained and repeated:
+- sequences of at least 5 consecutive words are compared (case and
+  punctuation ignored);
+- "coverage" = share of our text's words that are part of a sequence also
+  present in the reference texts;
+- "longest sequence" = the longest run of identical words;
+- the score is the higher of the coverage level and the longest-sequence level
+  (see _livello_copertura and _livello_sequenza).
 
-Limite noto: specifiche tecniche e nomi di prodotto uguali ("display AMOLED da
-6,7 pollici") fanno salire un po' il punteggio anche in un testo originale. Per
-questo il risultato elenca i passaggi coincidenti: il giudizio finale e'
-dell'utilizzatore, che sceglie fino a che punto della scala accetta (`soglia`).
+Known limit: identical technical specifications and product names ("6.7 inch
+AMOLED display") raise the score a little even in an original text. For this
+reason the result lists the matching passages: the final judgement belongs to
+the user, who chooses how far along the scale they accept (`soglia`).
 
-I testi di riferimento sono quelli delle pagine analizzate, salvati in locale
-(cartella della cache dell'utente, mai sul sito WordPress) da
-analizza_seo_sito; si possono aggiungere testi a mano.
+The reference texts are those of the analyzed pages, saved locally
+(the user's cache folder, never on the WordPress site) by
+analizza_seo_sito; texts can be added by hand.
 """
 
 import json
@@ -34,16 +34,16 @@ MAX_CARATTERI_PASSAGGIO = 300
 MAX_CARATTERI_PAGINA_SALVATA = 30_000
 
 SIGNIFICATO = {
-    0: "Nessuna sequenza di 5 o piu' parole in comune con i testi di riferimento.",
-    1: "Coincidenze occasionali (formule comuni, specifiche tecniche).",
-    2: "Poche coincidenze brevi.",
-    3: "Qualche frase in comune.",
-    4: "Diverse frasi in comune.",
-    5: "Parti consistenti molto simili.",
-    6: "Parti consistenti ricalcate.",
-    7: "Buona parte del testo ricalcata, con qualche modifica.",
-    8: "Riscrittura appena ritoccata.",
-    9: "Copia.",
+    0: "No sequence of 5 or more words in common with the reference texts.",
+    1: "Occasional coincidences (common phrases, technical specifications).",
+    2: "A few short coincidences.",
+    3: "A few phrases in common.",
+    4: "Several phrases in common.",
+    5: "Substantial parts very similar.",
+    6: "Substantial parts traced.",
+    7: "A good part of the text traced, with some changes.",
+    8: "A barely touched-up rewrite.",
+    9: "Copy.",
 }
 
 
@@ -75,9 +75,8 @@ def _livello_sequenza(parole: int) -> int:
 
 
 def _sequenze_comuni(nostre: list[str], loro: list[str], k: int) -> list[tuple[int, int]]:
-    """Intervalli [inizio, fine) delle nostre parole che fanno parte di una
-    sequenza di almeno k parole presente anche in `loro`, uniti quando si
-    sovrappongono o si toccano."""
+    """Intervals [start, end) of our words that are part of a sequence of at
+    least k words also present in `loro`, merged when they overlap or touch."""
     if len(nostre) < k or len(loro) < k:
         return []
     presenti = {tuple(loro[i : i + k]) for i in range(len(loro) - k + 1)}
@@ -94,14 +93,14 @@ def _sequenze_comuni(nostre: list[str], loro: list[str], k: int) -> list[tuple[i
 def controlla(
     testo: str, riferimenti: list[dict], soglia: int | None = None, k: int = PAROLE_MINIME_SEQUENZA
 ) -> dict:
-    """Somiglianza di `testo` con i `riferimenti` ({"fonte": ..., "testo": ...}),
-    da 0 a 9. Se `soglia` (0-9) e' data, dice anche se il testo la rispetta."""
+    """Similarity of `testo` with the `riferimenti` ({"fonte": ..., "testo": ...}),
+    from 0 to 9. If `soglia` (0-9) is given, it also says whether the text meets it."""
     nostre = _parole(testo)
     if len(nostre) < k:
         return {
             "punteggio": 0,
             "significato": SIGNIFICATO[0],
-            "avviso": f"Testo troppo corto per il confronto (meno di {k} parole).",
+            "avviso": f"Text too short for the comparison (fewer than {k} words).",
             **_esito(0, soglia),
         }
 
@@ -120,7 +119,7 @@ def controlla(
             per_fonte.append((riferimento["fonte"], parole_fonte))
 
     copertura = sum(coperte) / len(nostre)
-    sequenze.sort(key=lambda s: s[0] - s[1])  # le piu' lunghe prima
+    sequenze.sort(key=lambda s: s[0] - s[1])  # the longest first
     piu_lunga = sequenze[0][1] - sequenze[0][0] if sequenze else 0
     punteggio = max(_livello_copertura(copertura), _livello_sequenza(piu_lunga))
 
@@ -130,7 +129,7 @@ def controlla(
         if len(passaggi) == MAX_PASSAGGI:
             break
         if any(i in usate for i in range(inizio, fine)):
-            continue  # gia' mostrato (stessa zona del testo, altra fonte)
+            continue  # already shown (same area of the text, another source)
         usate.update(range(inizio, fine))
         passaggi.append(
             {
@@ -155,8 +154,8 @@ def controlla(
 
 
 NOTA = (
-    "Il punteggio e' solo un riferimento per l'utilizzatore, non e' vincolante: la "
-    "responsabilita' dei testi pubblicati resta sua."
+    "The score is only a reference for the user, it is not binding: the "
+    "responsibility for the published texts remains theirs."
 )
 
 
@@ -167,7 +166,7 @@ def _esito(punteggio: int, soglia: int | None) -> dict:
     return esito
 
 
-# --- testi di riferimento salvati in locale ---------------------------------
+# --- reference texts saved locally ------------------------------------------
 
 
 def cartella_cache() -> Path:
@@ -183,7 +182,7 @@ def _nome_file(sito: str) -> str:
 
 
 def elimina_corpus(sito: str) -> bool:
-    """Toglie i testi salvati in locale di un sito. True se c'erano."""
+    """Remove a site's locally saved texts. True if there were any."""
     file = cartella_cache() / _nome_file(sito)
     if not file.is_file():
         return False
@@ -192,8 +191,8 @@ def elimina_corpus(sito: str) -> bool:
 
 
 def salva_corpus(sito: str, pagine: list[dict]) -> Path:
-    """Salva i testi delle pagine analizzate (url, titolo, meta description,
-    testo) per i confronti successivi. Solleva OSError se non puo' scrivere."""
+    """Save the texts of the analyzed pages (url, title, meta description,
+    text) for later comparisons. Raises OSError if it cannot write."""
     cartella = cartella_cache()
     cartella.mkdir(parents=True, exist_ok=True)
     percorso = cartella / _nome_file(sito)
@@ -215,9 +214,9 @@ def salva_corpus(sito: str, pagine: list[dict]) -> Path:
 
 
 def carica_riferimenti(sito: str | None = None) -> list[dict]:
-    """Testi salvati: quelli di `sito`, o di tutti i siti analizzati se None.
-    Titolo e meta description di ogni pagina sono riferimenti a parte, cosi' si
-    controlla anche la SEO scritta da noi."""
+    """Saved texts: those of `sito`, or of all analyzed sites if None.
+    Each page's title and meta description are separate references, so the SEO
+    written by us is also checked."""
     cartella = cartella_cache()
     if sito:
         file = cartella / _nome_file(sito)
@@ -233,7 +232,7 @@ def carica_riferimenti(sito: str | None = None) -> list[dict]:
         for pagina in dati.get("pagine", []):
             for campo, nome in (
                 ("testo", ""),
-                ("titolo", " (titolo)"),
+                ("titolo", " (title)"),
                 ("meta_description", " (meta description)"),
             ):
                 if pagina.get(campo):

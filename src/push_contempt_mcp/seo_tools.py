@@ -1,11 +1,11 @@
-"""Lettura/scrittura dei campi SEO di Yoast sui prodotti WooCommerce: client
-sottile della REST API del plugin push_contempt (vedi
-includes/Rest/SeoStatoController.php e SeoProdottoController.php) - stesso
-principio di inventory_tools.py e pricing_tools.py.
+"""Read/write Yoast's SEO fields on WooCommerce products: thin client of the
+push_contempt plugin's REST API (see
+includes/Rest/SeoStatoController.php and SeoProdottoController.php) - same
+principle as inventory_tools.py and pricing_tools.py.
 
-Solo I/O qui: non c'e' nessuna logica di "cosa scrivere" (lunghezza ideale,
-keyword density, ecc.) - quella la fa l'AI che chiama questi tool,
-ragionando sui dati del prodotto.
+I/O only here: there is no "what to write" logic (ideal length,
+keyword density, etc.) - that is done by the AI that calls these tools,
+reasoning on the product's data.
 """
 
 import os
@@ -15,24 +15,19 @@ from urllib.parse import urlsplit
 import requests
 from dotenv import load_dotenv
 
+from push_contempt_mcp import rest
+
 load_dotenv()
 
 
-def _auth() -> tuple[str, str]:
-    return (os.environ["WP_APP_USER"], os.environ["WP_APP_PASSWORD"])
-
-
 def lista_stato_seo_prodotti() -> list[dict]:
-    """Vista d'insieme: per ogni prodotto pubblicato o in bozza, titolo SEO/meta
-    description impostati o mancanti, le loro lunghezze, stato e data di
-    creazione (utile per capire dove intervenire, e per distinguere i
-    prodotti appena inseriti da quelli del catalogo consolidato).
+    """Overview: for each published or draft product, SEO title/meta
+    description set or missing, their lengths, status and creation date
+    (useful to understand where to intervene, and to tell just-added
+    products apart from those of the established catalog).
     """
-    site = os.environ["WP_SITE_URL"]
-    risposta = requests.get(
-        f"{site}/wp-json/push-contempt/v1/seo/stato",
-        auth=_auth(),
-        verify=False,  # certificato self-signed in locale, vedi inventory_tools.py
+    risposta = rest.get(
+        "seo/stato",
         timeout=10,
     )
     risposta.raise_for_status()
@@ -40,29 +35,26 @@ def lista_stato_seo_prodotti() -> list[dict]:
 
 
 def leggi_seo_prodotto(prodotto_id: int) -> dict:
-    """Stato SEO dettagliato di un prodotto, più titolo/descrizione/prezzo come
-    contesto per chi deve scrivere i nuovi testi."""
-    site = os.environ["WP_SITE_URL"]
-    risposta = requests.get(
-        f"{site}/wp-json/push-contempt/v1/seo/prodotto",
+    """Detailed SEO status of a product, plus title/description/price as
+    context for whoever has to write the new texts."""
+    risposta = rest.get(
+        "seo/prodotto",
         params={"id": prodotto_id},
-        auth=_auth(),
-        verify=False,
         timeout=10,
     )
     if risposta.status_code == 404:
-        return {"errore": f"Nessun prodotto con id {prodotto_id}"}
+        return {"errore": f"No product with id {prodotto_id}"}
     risposta.raise_for_status()
     return risposta.json()
 
 
 def leggi_seo_prodotti_selezionati(prodotto_ids: list[int]) -> list[dict]:
-    """Stato SEO di una selezione di prodotti in un'unica chiamata (stesso
-    contenuto di leggi_seo_prodotto, per ciascun id).
+    """SEO status of a selection of products in a single call (same
+    content as leggi_seo_prodotto, for each id).
 
-    Pensato per il bottone "ottimizza SEO" del plugin: l'utente seleziona i
-    prodotti su cui intervenire (anche caricati prima del plugin, non c'e'
-    alcun legame con la creazione), e si evita una chiamata per prodotto.
+    Designed for the plugin's "optimize SEO" button: the user selects the
+    products to work on (even uploaded before the plugin, there is no
+    link with the creation), and one call per product is avoided.
     """
     return [leggi_seo_prodotto(pid) for pid in prodotto_ids]
 
@@ -74,20 +66,19 @@ def aggiorna_seo_prodotto(
     parola_chiave_focus: str,
     origine: str = "",
 ) -> dict:
-    """Scrive titolo SEO, meta description e parola chiave focus di un prodotto.
+    """Write a product's SEO title, meta description and focus keyword.
 
-    Sovrascrive i valori esistenti. Restituisce il prima/dopo per poterlo
-    controllare: l'effetto e' pubblico (quello che Google mostra in SERP).
-    Il plugin tiene la base (lo stato prima del primo intervento) e il
-    precedente (la versione appena sostituita): si tornano a mettere con
-    ripristina_seo_prodotti. `origine` dice chi ha scritto e compare nella tab
-    SEO accanto alla versione.
+    Overwrites the existing values. Returns before/after so that it can be
+    checked: the effect is public (what Google shows in the SERP).
+    The plugin keeps the base (the state before the first intervention) and the
+    previous one (the version just replaced): they are put back with
+    ripristina_seo_prodotti. `origine` says who wrote it and appears in the SEO
+    tab next to the version.
     """
     prima = leggi_seo_prodotto(prodotto_id)
     if "errore" in prima:
         return prima
 
-    site = os.environ["WP_SITE_URL"]
     corpo = {
         "id": prodotto_id,
         "titolo_seo": titolo_seo,
@@ -96,11 +87,9 @@ def aggiorna_seo_prodotto(
     }
     if origine:
         corpo["origine"] = origine
-    risposta = requests.post(
-        f"{site}/wp-json/push-contempt/v1/seo/prodotto",
+    risposta = rest.post(
+        "seo/prodotto",
         json=corpo,
-        auth=_auth(),
-        verify=False,
         timeout=10,
     )
     risposta.raise_for_status()
@@ -119,21 +108,18 @@ def aggiorna_seo_prodotto(
 
 
 def ripristina_seo_prodotti(prodotto_ids: list[int], versione: str = "base") -> dict:
-    """Rimette titolo SEO, meta description e parola chiave focus come nella
-    versione scelta fra quelle conservate dal plugin: "base" (il punto di
-    partenza, di norma lo stato originale di Yoast) o "precedente" (la versione
-    da cui si viene). La versione che si lascia diventa il "precedente", quindi
-    si puo' sempre tornare indietro. Restituisce per ogni id l'esito:
-    "ripristinato", "gia_in_uso", "nessuno_snapshot" (mai modificato, non
-    toccato) o "non_trovato"."""
+    """Put back the SEO title, meta description and focus keyword as in the
+    version chosen among those kept by the plugin: "base" (the starting
+    point, normally Yoast's original state) or "precedente" (the version we come
+    from). The version being left becomes the "precedente", so it is always
+    possible to go back. Returns the outcome for each id:
+    "ripristinato", "gia_in_uso", "nessuno_snapshot" (never modified, not
+    touched) or "non_trovato"."""
     if versione not in ("base", "precedente"):
-        return {"errore": 'La versione va scelta fra "base" e "precedente".'}
-    site = os.environ["WP_SITE_URL"]
-    risposta = requests.post(
-        f"{site}/wp-json/push-contempt/v1/seo/ripristina",
+        return {"errore": 'The version must be one of "base" and "precedente".'}
+    risposta = rest.post(
+        "seo/ripristina",
         json={"ids": prodotto_ids, "versione": versione},
-        auth=_auth(),
-        verify=False,
         timeout=30,
     )
     risposta.raise_for_status()
@@ -141,17 +127,17 @@ def ripristina_seo_prodotti(prodotto_ids: list[int], versione: str = "base") -> 
 
 
 def _host(indirizzo: str) -> str:
-    """Il sito senza schema, "www." iniziale e percorso (chiave stabile per confrontarli)."""
+    """The site without scheme, leading "www." and path (a stable key to compare them)."""
     host = urlsplit(indirizzo if "//" in indirizzo else f"//{indirizzo}").netloc.lower()
     return host.removeprefix("www.")
 
 
 def riepilogo_analisi_per_plugin(report: dict, url: str = "") -> dict | None:
-    """Dal report di analizza_seo_sito / analizza_pagine_salvate, solo quello che
-    il plugin conserva: punteggi per area con la prova di ogni criterio. Dei
-    testi delle pagine non parte niente. `url` e' l'indirizzo che l'utente ha
-    dato da analizzare (serve al plugin per riproporlo all'assistente). None se
-    il report non ha una valutazione (errore, o nessuna area misurabile)."""
+    """From the report of analizza_seo_sito / analizza_pagine_salvate, only what
+    the plugin keeps: scores per area with the evidence for each criterion. None of
+    the pages' texts is sent. `url` is the address the user gave to analyze
+    (the plugin needs it to offer it again to the assistant). None if the
+    report has no evaluation (error, or no measurable area)."""
     valutazione = report.get("valutazione")
     if not valutazione or not valutazione.get("aree") or not report.get("sito"):
         return None
@@ -170,58 +156,54 @@ def riepilogo_analisi_per_plugin(report: dict, url: str = "") -> dict | None:
 
 
 def salva_analisi_nel_plugin(report: dict, url: str = "") -> dict:
-    """Manda al plugin il riepilogo di un'analisi, cosi' compare nella tab SEO di
-    wp-admin. Mai bloccante: se manca la configurazione del sito, se l'utente l'ha
-    disattivato (SEO_ANALISI_SALVA_NEL_PLUGIN=0) o se il plugin non risponde,
-    l'analisi resta valida e qui si dice solo perche' non e' stata salvata."""
+    """Send the plugin the summary of an analysis, so it appears in the SEO tab of
+    wp-admin. Never blocking: if the site configuration is missing, if the user
+    turned it off (SEO_ANALISI_SALVA_NEL_PLUGIN=0) or if the plugin does not
+    answer, the analysis stays valid and here we only say why it was not saved."""
     if os.environ.get("SEO_ANALISI_SALVA_NEL_PLUGIN", "1") == "0":
-        return {"salvata": False, "motivo": "disattivato (SEO_ANALISI_SALVA_NEL_PLUGIN=0)"}
+        return {"salvata": False, "motivo": "turned off (SEO_ANALISI_SALVA_NEL_PLUGIN=0)"}
     if not all(os.environ.get(v) for v in ("WP_SITE_URL", "WP_APP_USER", "WP_APP_PASSWORD")):
-        return {"salvata": False, "motivo": "sito WordPress non configurato"}
+        return {"salvata": False, "motivo": "WordPress site not configured"}
     riepilogo = riepilogo_analisi_per_plugin(report, url)
     if riepilogo is None:
-        return {"salvata": False, "motivo": "il report non ha una valutazione da salvare"}
+        return {"salvata": False, "motivo": "the report has no evaluation to save"}
     try:
-        risposta = requests.post(
-            f"{os.environ['WP_SITE_URL']}/wp-json/push-contempt/v1/concorrenti",
+        risposta = rest.post(
+            "concorrenti",
             json=riepilogo,
-            auth=_auth(),
-            verify=False,
             timeout=15,
         )
         risposta.raise_for_status()
     except requests.RequestException as errore:
-        return {"salvata": False, "motivo": f"il plugin non ha accettato l'analisi: {errore}"}
+        return {"salvata": False, "motivo": f"the plugin did not accept the analysis: {errore}"}
     return {"salvata": True, "sito": riepilogo["sito"], "proprio": riepilogo["proprio"]}
 
 
 def rimuovi_analisi_dal_plugin(sito: str) -> dict:
-    """Toglie dalla tab SEO del plugin l'analisi di un sito (con il suo storico).
-    Non blocca mai: se il plugin non risponde lo dice nell'esito."""
+    """Remove a site's analysis (with its history) from the plugin's SEO tab.
+    It never blocks: if the plugin does not answer it says so in the outcome."""
     if not all(os.environ.get(v) for v in ("WP_SITE_URL", "WP_APP_USER", "WP_APP_PASSWORD")):
-        return {"rimossa": False, "motivo": "sito WordPress non configurato"}
+        return {"rimossa": False, "motivo": "WordPress site not configured"}
     host = _host(sito)
     try:
-        risposta = requests.delete(
-            f"{os.environ['WP_SITE_URL']}/wp-json/push-contempt/v1/concorrenti",
+        risposta = rest.delete(
+            "concorrenti",
             params={"sito": host},
-            auth=_auth(),
-            verify=False,
             timeout=15,
         )
         risposta.raise_for_status()
     except requests.RequestException as errore:
-        return {"rimossa": False, "motivo": f"il plugin non ha risposto: {errore}"}
+        return {"rimossa": False, "motivo": f"the plugin did not answer: {errore}"}
     if not risposta.json().get("eliminata"):
-        return {"rimossa": False, "motivo": f"{host} non era nella lista del plugin"}
+        return {"rimossa": False, "motivo": f"{host} was not in the plugin's list"}
     return {"rimossa": True, "sito": host}
 
 
 def valida_contenuto_seo(descrizione: str, parola_chiave_focus: str) -> list[str]:
-    """Controlli on-page sugli stessi criteri usati da Yoast: densita' della
-    frase chiave, presenza nei sottotitoli H2/H3, presenza di almeno un link
-    interno. Solo lettura: non modifica nulla, restituisce gli avvisi da
-    correggere (lista vuota se tutto ok).
+    """On-page checks on the same criteria used by Yoast: focus phrase
+    density, presence in the H2/H3 subheadings, presence of at least one internal
+    link. Read-only: it changes nothing, it returns the warnings to
+    fix (empty list if all is fine).
     """
     avvisi = []
     testo = descrizione.lower()
@@ -230,21 +212,21 @@ def valida_contenuto_seo(descrizione: str, parola_chiave_focus: str) -> list[str
     occorrenze = testo.count(frase) if frase else 0
     if occorrenze < 2:
         avvisi.append(
-            f"Frase chiave '{parola_chiave_focus}' presente solo {occorrenze} volta/e nel "
-            "testo: aggiungine almeno un'altra menzione naturale (minimo 2 per Yoast)."
+            f"Focus phrase '{parola_chiave_focus}' appears only {occorrenze} time(s) in the "
+            "text: add at least one more natural mention (minimum 2 for Yoast)."
         )
 
     sottotitoli = re.findall(r"<h[23][^>]*>(.*?)</h[23]>", descrizione, re.IGNORECASE | re.DOTALL)
     if frase and not any(frase in s.lower() for s in sottotitoli):
         avvisi.append(
-            f"Nessun sottotitolo H2/H3 contiene la frase chiave '{parola_chiave_focus}': "
-            "aggiungila in almeno un H2/H3 (es. '<Frase Chiave>: scheda tecnica completa')."
+            f"No H2/H3 subheading contains the focus phrase '{parola_chiave_focus}': "
+            "add it to at least one H2/H3 (e.g. '<Focus Phrase>: complete product details')."
         )
 
     if "<a href=" not in testo:
         avvisi.append(
-            "Nessun link interno nella descrizione: aggiungi almeno un link a un prodotto "
-            "correlato o alla pagina categoria (es. /prodotto/<slug>/ o "
+            "No internal link in the description: add at least one link to a related "
+            "product or to the category page (e.g. /prodotto/<slug>/ or "
             "/categoria-prodotto/<slug>/)."
         )
 

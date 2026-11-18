@@ -64,7 +64,7 @@ def test_sposta_in_anteprima_manda_solo_anteprima_e_dice_cosa_fare_dopo(monkeypa
     risultato = sposta_categoria_prodotti(4, 1)
 
     assert risultato["codice_conferma"] == "abc"
-    assert "esplicitamente" in risultato["prossimo_passo"]
+    assert "explicitly" in risultato["prossimo_passo"]
     assert chiamate == [
         (
             "POST",
@@ -111,7 +111,7 @@ def test_pubblica_in_anteprima_chiede_la_conferma_all_utente(monkeypatch):
     risultato = pubblica_prodotti([7])
 
     assert risultato["codice_conferma"] == "xyz"
-    assert "esplicitamente" in risultato["prossimo_passo"]
+    assert "explicitly" in risultato["prossimo_passo"]
     assert chiamate == [
         (
             "POST",
@@ -129,7 +129,7 @@ def test_pubblica_in_anteprima_senza_nulla_di_pubblicabile_non_chiede_conferma(m
         ),
     )
     risultato = pubblica_prodotti([7])
-    assert "pubblicabile" in risultato["prossimo_passo"]
+    assert "can be published" in risultato["prossimo_passo"]
     assert "anteprima=False" not in risultato["prossimo_passo"]
 
 

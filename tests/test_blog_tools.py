@@ -28,18 +28,22 @@ def _env(monkeypatch):
 
 
 def _finto(monkeypatch, risposte):
-    """Sostituisce requests.request: `risposte` mappa (metodo, percorso finale) -> _Risposta.
+    """Sostituisce requests.get/post/delete: `risposte` mappa (metodo, fine url) -> _Risposta.
     Restituisce la lista delle chiamate fatte."""
     chiamate = []
 
-    def request_finto(metodo, url, **resto):
-        chiamate.append({"metodo": metodo, "url": url, **resto})
-        for (m, fine), risposta in risposte.items():
-            if m == metodo and url.endswith(fine):
-                return risposta
-        raise AssertionError(f"chiamata inattesa: {metodo} {url}")
+    def finto(metodo):
+        def chiamata(url, **resto):
+            chiamate.append({"metodo": metodo, "url": url, **resto})
+            for (m, fine), risposta in risposte.items():
+                if m == metodo and url.endswith(fine):
+                    return risposta
+            raise AssertionError(f"chiamata inattesa: {metodo} {url}")
 
-    monkeypatch.setattr(requests, "request", request_finto)
+        return chiamata
+
+    for metodo in ("GET", "POST", "DELETE"):
+        monkeypatch.setattr(requests, metodo.lower(), finto(metodo))
     return chiamate
 
 
@@ -65,7 +69,7 @@ def test_articolo_in_regola_non_ha_avvisi():
 def test_senza_frase_chiave_lo_dice():
     avvisi = blog_tools.valida_articolo(BUONO, "", "Titolo", META_OK)
 
-    assert any("Manca la frase chiave" in a for a in avvisi)
+    assert any("focus phrase is missing" in a for a in avvisi)
 
 
 def test_frase_chiave_poco_usata_e_non_nei_sottotitoli():
@@ -73,14 +77,14 @@ def test_frase_chiave_poco_usata_e_non_nei_sottotitoli():
         "<h2>Altro</h2><p>Un zaino trekking.</p>", "zaino trekking", "T", META_OK
     )
 
-    assert any("compare 1 volta" in a for a in avvisi)
-    assert any("Nessun H2/H3 contiene" in a for a in avvisi)
+    assert any("appears 1 time" in a for a in avvisi)
+    assert any("No H2/H3 contains" in a for a in avvisi)
 
 
 def test_struttura_h1_nel_testo_e_senza_h2():
     avvisi = blog_tools.valida_articolo("<h1>Titolo</h1><p>zaino zaino</p>", "zaino", "T", META_OK)
 
-    assert any("Nessun sottotitolo H2" in a for a in avvisi)
+    assert any("No H2 subheading" in a for a in avvisi)
     assert any("H1" in a for a in avvisi)
 
 
@@ -89,7 +93,7 @@ def test_testo_troppo_corto_rispetto_al_brief():
         BUONO, "zaino trekking", "T", META_OK, lunghezza_attesa=1200
     )
 
-    assert any("circa 1200" in a for a in avvisi)
+    assert any("about 1200" in a for a in avvisi)
     assert not any(
         "circa" in a for a in blog_tools.valida_articolo(BUONO, "zaino trekking", "T", META_OK, 20)
     )
@@ -98,11 +102,11 @@ def test_testo_troppo_corto_rispetto_al_brief():
 def test_lunghezze_di_titolo_seo_e_meta():
     avvisi = blog_tools.valida_articolo(BUONO, "zaino trekking", "x" * 61, "troppo breve")
 
-    assert any("61 caratteri" in a for a in avvisi)
-    assert any("12 caratteri" in a for a in avvisi)
+    assert any("61 characters" in a for a in avvisi)
+    assert any("12 characters" in a for a in avvisi)
     vuoti = blog_tools.valida_articolo(BUONO, "zaino trekking", "", "")
-    assert any("Manca il titolo SEO" in a for a in vuoti)
-    assert any("Manca la meta description" in a for a in vuoti)
+    assert any("The SEO title is missing" in a for a in vuoti)
+    assert any("The meta description is missing" in a for a in vuoti)
 
 
 def test_link_immagine_e_segnaposto():
@@ -110,10 +114,18 @@ def test_link_immagine_e_segnaposto():
         BUONO + "<p>[inserire fonte]</p>", "zaino trekking", "T", META_OK, None, 0, 0, False
     )
 
-    assert any("Nessun link interno" in a for a in avvisi)
-    assert any("Nessun link esterno" in a for a in avvisi)
-    assert any("immagine in evidenza" in a for a in avvisi)
-    assert any("segnaposto" in a for a in avvisi)
+    assert any("No internal link" in a for a in avvisi)
+    assert any("No external link" in a for a in avvisi)
+    assert any("featured image" in a for a in avvisi)
+    assert any("placeholder" in a for a in avvisi)
+
+
+def test_segnaposto_in_inglese_vengono_riconosciuti():
+    for segnaposto in ("[insert source]", "[to complete]", "[TBD]", "[product name]"):
+        avvisi = blog_tools.valida_articolo(
+            BUONO + f"<p>{segnaposto}</p>", "zaino trekking", "T", META_OK, None, 1, 1, True
+        )
+        assert any("placeholder" in a for a in avvisi), segnaposto
 
 
 def test_link_sconosciuti_non_generano_avvisi():
@@ -153,10 +165,10 @@ def test_crea_articolo_manda_solo_i_campi_presenti_e_aggiunge_gli_avvisi(monkeyp
         "parola_chiave_focus": "zaino trekking",
         "categoria": "Guide",
     }
-    assert invio["verify"] is False
+    assert invio["verify"] is True  # certificates verified unless WP_VERIFY_TLS=0
     assert risultato["articolo_id"] == 7
-    assert any("Nessun link interno" in a for a in risultato["avvisi"])
-    assert any("immagine in evidenza" in a for a in risultato["avvisi"])
+    assert any("No internal link" in a for a in risultato["avvisi"])
+    assert any("featured image" in a for a in risultato["avvisi"])
 
 
 def test_un_titolo_duplicato_diventa_un_errore_con_l_id_esistente(monkeypatch):
@@ -235,9 +247,7 @@ def test_carica_immagine_serve_alt_e_file(tmp_path):
     foto.write_bytes(b"x")
 
     assert "ALT" in blog_tools.carica_immagine_blog(str(foto), "  ")["errore"]
-    assert (
-        "non trovata" in blog_tools.carica_immagine_blog(str(tmp_path / "no.jpg"), "alt")["errore"]
-    )
+    assert "not found" in blog_tools.carica_immagine_blog(str(tmp_path / "no.jpg"), "alt")["errore"]
 
 
 def test_carica_immagine_la_manda_a_wordpress_e_imposta_l_alt(monkeypatch, tmp_path):
@@ -275,7 +285,7 @@ def test_il_conteggio_parole_del_plugin_ha_la_precedenza():
     senza_plugin = blog_tools.valida_articolo(corto, "zaino", "T", META_OK, 100)
 
     assert not any("circa 500" in a for a in con_plugin)
-    assert any("circa 3 parole" in a for a in senza_plugin)
+    assert any("about 3 words" in a for a in senza_plugin)
 
 
 def test_il_brief_con_aeo_geo_attivo_riceve_le_regole(monkeypatch):
@@ -284,7 +294,7 @@ def test_il_brief_con_aeo_geo_attivo_riceve_le_regole(monkeypatch):
     brief = blog_tools.leggi_brief_blog()
 
     assert brief["regole_aeo_geo"] == blog_tools.REGOLE_AEO_GEO
-    assert "40-60 parole" in brief["regole_aeo_geo"]
+    assert "40-60 words" in brief["regole_aeo_geo"]
 
 
 def test_il_brief_con_aeo_geo_spento_o_senza_opzione_non_ha_regole(monkeypatch):
@@ -322,5 +332,5 @@ def test_le_regole_non_dipendono_da_file_e_non_chiedono_cose_fuori_dall_articolo
     regole = blog_tools.REGOLE_AEO_GEO
 
     assert "Regole di ottimizzazione" not in regole  # nessun rimando ai file dell'utente
-    assert "<table>" in regole and "<ol>" in regole and "domande frequenti" in regole
-    assert "Mai inventarli" in regole
+    assert "<table>" in regole and "<ol>" in regole and "frequently asked questions" in regole
+    assert "Never invent them" in regole

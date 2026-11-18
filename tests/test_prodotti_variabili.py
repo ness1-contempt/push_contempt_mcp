@@ -58,9 +58,9 @@ def _crea(**extra):
 
 
 def test_serve_esattamente_uno_dei_due_modi(chiamate):
-    assert "uno solo" in _crea()["errore"]
+    assert "only one" in _crea()["errore"]
     assert (
-        "uno solo" in _crea(attributi={"Colore": ["Nero"]}, riga_varianti="Colore: Nero")["errore"]
+        "only one" in _crea(attributi={"Colore": ["Nero"]}, riga_varianti="Colore: Nero")["errore"]
     )
     assert chiamate == []
 
@@ -69,7 +69,7 @@ def test_riga_scritta_male_da_un_errore_con_il_formato_e_non_chiama_il_plugin(ch
     risultato = _crea(riga_varianti="Colore Nero, Bianco")
 
     assert risultato["creato"] is False
-    assert "manca il due punti" in risultato["errore"]
+    assert "the colon between" in risultato["errore"]
     assert risultato["formato"].startswith("varianti: Colore:")
     assert chiamate == []
 
