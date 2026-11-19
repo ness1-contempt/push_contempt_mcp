@@ -1,6 +1,6 @@
 ---
 name: publish-and-organize
-description: Publish WooCommerce product drafts and create or move product categories with the push_contempt_mcp tools (prodotti_in_bozza, pubblica_prodotti, lista_categorie_prodotti, crea_categoria_prodotti, sposta_categoria_prodotti), always with a preview and the user's explicit yes. Use when the user asks to publish drafts, put products online, create a category, move or reorganize categories. Also for "pubblica le bozze", "metti online i prodotti", "sposta la categoria", "crea la categoria".
+description: Publish WooCommerce product drafts and create, move or give images to product categories with the push_contempt_mcp tools (prodotti_in_bozza, pubblica_prodotti, lista_categorie_prodotti, crea_categoria_prodotti, sposta_categoria_prodotti, lista_immagini_categorie, imposta_immagine_categoria, rimuovi_immagine_categoria, aggiorna_alt_immagine_categoria), always with a preview and the user's explicit yes. Use when the user asks to publish drafts, put products online, create a category, move or reorganize categories, or set, replace or remove a category's image or its ALT text. Also for "pubblica le bozze", "metti online i prodotti", "sposta la categoria", "crea la categoria", "metti l'immagine alla categoria", "sistema gli ALT delle categorie".
 ---
 
 # Publish drafts and organize categories
@@ -71,6 +71,28 @@ and after, the subcategories, the products in the branch and the warnings. Alway
 
 Refused: moving the default category, moving a category into itself or one of its
 subcategories, exceeding 5 levels, "moving" where it already is.
+
+### Category images
+
+A category image is shown on its page, in the shop and in home-page blocks, so it is visible
+to everyone: preview first, ask, then apply. No confirmation code is needed: the previous image
+always stays in the media library and the preview gives its `allegato_id`, so going back means
+setting it again.
+
+- `lista_immagini_categorie(solo_senza_immagine=False)` shows each category's image (`allegato_id`,
+  `url`, `file`, `alt`) or `immagine: null`, and `alt_mancante`. Use `solo_senza_immagine=True` to
+  find what is missing; use `alt_mancante` to find images without ALT.
+- `imposta_immagine_categoria(categoria_id, percorso_file=... | allegato_id=..., alt=...)` sets or
+  replaces the image. Give **exactly one** of `percorso_file` (a file on the computer where the MCP
+  server runs; the `alt` is then mandatory) or `allegato_id` (already in the media library; `alt`
+  optional). The preview of a file uploads nothing: the file is uploaded when you apply.
+- `rimuovi_immagine_categoria(categoria_id)` removes the image; the file stays in the library.
+- `aggiorna_alt_immagine_categoria(categoria_id, alt)` rewrites only the ALT of the current image
+  (empty removes it).
+
+The ALT says what the image shows, in the shop's language (at most about 125 characters). It
+belongs to the **image**, not to the category: if the same image is used elsewhere, the ALT
+changes there too (the preview warns about other categories). Show the user every `avvisi` entry.
 
 ## After the action
 

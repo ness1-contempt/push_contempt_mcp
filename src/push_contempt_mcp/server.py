@@ -19,6 +19,7 @@ from push_contempt_mcp import (
     catalog_health,
     competitor_seo,
     descrizione_tools,
+    immagini_categorie_tools,
     inventory_tools,
     link_tools,
     order_tools,
@@ -111,7 +112,11 @@ mcp = MCPServer(
         "(preview and the user's ok). A product with warnings (no image, empty SEO "
         "fields) can be published if the user wants it, but tell them; blocking problems "
         "(no price, wrong variations) are fixed in wp-admin. Moving a category changes "
-        "its address: always report the warning about the redirect.\n\n"
+        "its address: always report the warning about the redirect. "
+        "Category images (imposta_immagine_categoria, rimuovi_immagine_categoria, "
+        "aggiorna_alt_immagine_categoria) are also visible to everyone: preview first, "
+        "show it to the user and ask before anteprima=False (no confirmation code: the "
+        "previous image stays in the library and the preview gives its id).\n\n"
         "BLOG: write articles for the shop's blog, always as DRAFTS (never publish them: "
         "the user publishes them from wp-admin). Flow: (1) leggi_brief_blog; if "
         "`compilato` is false ask the user for topic, audience and tone (or work them out "
@@ -833,6 +838,74 @@ def sposta_categoria_prodotti(
     """
     risultato = azioni_pubbliche_tools.sposta_categoria_prodotti(
         categoria_id, nuova_madre_id, anteprima, codice_conferma
+    )
+    if "errore" in risultato or anteprima:
+        return risultato
+    return {**risultato, **cache_tools.purga_cache()}
+
+
+@mcp.tool()
+def lista_immagini_categorie(solo_senza_immagine: bool = False) -> list[dict] | dict:
+    """The product categories with their image: `id`, `percorso`, `prodotti`,
+    `immagine` (`allegato_id`, `url`, `file`, `alt`, or null if it has none) and
+    `alt_mancante`. With `solo_senza_immagine=True` only the categories without an
+    image. Read-only: it is used to find what is missing before the other
+    *_immagine_categoria tools.
+    """
+    return immagini_categorie_tools.lista_immagini_categorie(solo_senza_immagine)
+
+
+@mcp.tool()
+def imposta_immagine_categoria(
+    categoria_id: int,
+    percorso_file: str | None = None,
+    allegato_id: int | None = None,
+    alt: str | None = None,
+    anteprima: bool = True,
+) -> dict:
+    """Set or replace the image of a product category (ids from
+    lista_immagini_categorie or lista_categorie_prodotti). Give EXACTLY ONE of:
+    `percorso_file` (an image on the computer where this server runs, uploaded to the
+    media library; `alt` is then mandatory) or `allegato_id` (an image already in the
+    media library; `alt` optional, if given it rewrites the image's ALT).
+
+    `anteprima=True` (default): changes and uploads nothing; returns the image before
+    and after and the `avvisi` (no ALT, ALT longer than 125 characters, image shared
+    with other categories, which makes the ALT change there too). With
+    `anteprima=False` it applies and invalidates the site cache. It is visible on the
+    site, so show the preview to the user and ask first. The previous image stays in
+    the media library: to go back, set it again with its `allegato_id`. The ALT
+    describes what the image shows, in the shop's language.
+    """
+    risultato = immagini_categorie_tools.imposta_immagine_categoria(
+        categoria_id, percorso_file, allegato_id, alt, anteprima
+    )
+    if "errore" in risultato or anteprima:
+        return risultato
+    return {**risultato, **cache_tools.purga_cache()}
+
+
+@mcp.tool()
+def rimuovi_immagine_categoria(categoria_id: int, anteprima: bool = True) -> dict:
+    """Remove the image of a product category. The file stays in the media library (its
+    `allegato_id` is in the preview, to put it back with imposta_immagine_categoria).
+    Preview by default; show it to the user and ask before `anteprima=False`.
+    """
+    risultato = immagini_categorie_tools.rimuovi_immagine_categoria(categoria_id, anteprima)
+    if "errore" in risultato or anteprima:
+        return risultato
+    return {**risultato, **cache_tools.purga_cache()}
+
+
+@mcp.tool()
+def aggiorna_alt_immagine_categoria(categoria_id: int, alt: str, anteprima: bool = True) -> dict:
+    """Rewrite only the ALT text of a product category's current image (empty = removes
+    it). The ALT belongs to the image: if other categories or products use the same
+    image it changes there too (the preview warns about categories). Preview by
+    default; show it to the user and ask before `anteprima=False`.
+    """
+    risultato = immagini_categorie_tools.aggiorna_alt_immagine_categoria(
+        categoria_id, alt, anteprima
     )
     if "errore" in risultato or anteprima:
         return risultato
