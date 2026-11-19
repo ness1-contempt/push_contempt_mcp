@@ -67,3 +67,21 @@ def test_scansiona_cartella_prodotti_segnala_materiali_mancanti(tmp_path, monkey
 def test_scansiona_cartella_prodotti_cartella_inesistente():
     risultato = scansiona_cartella_prodotti("/percorso/che/non/esiste")
     assert "errore" in risultato
+
+
+def test_scansiona_ignora_cartelle_che_iniziano_con_underscore(tmp_path, monkeypatch):
+    _crea_prodotto(tmp_path, "Sedie", "Sedia Ufficio", con_foto=True, con_txt=True)
+    _crea_prodotto(
+        tmp_path / "_rimossi dal sito" / "2026-11-19", "Sedie", "Sedia Vecchia", True, True
+    )
+    monkeypatch.setattr(product_sync, "_nomi_prodotti_esistenti", lambda: set())
+    monkeypatch.setattr(
+        product_sync.product_tools,
+        "verifica_categorie",
+        lambda p: {"percorsi": [], "conflitti": []},
+    )
+
+    risultato = scansiona_cartella_prodotti(str(tmp_path))
+
+    assert [p["nome"] for p in risultato["nuovi"]] == ["Sedia Ufficio"]
+    assert risultato["da_controllare"] == []

@@ -53,7 +53,9 @@ def _file_prodotto(cartella: Path) -> tuple[list[str], str | None]:
 
 
 def _sottocartelle(cartella: Path) -> list[Path]:
-    return sorted(v for v in cartella.iterdir() if v.is_dir() and not v.name.startswith("."))
+    """Subfolders to walk. Hidden ones (".") and service ones ("_", like the
+    "_rimossi dal sito" folder of a catalog export) are not categories or products."""
+    return sorted(v for v in cartella.iterdir() if v.is_dir() and not v.name.startswith((".", "_")))
 
 
 def _ha_file_prodotto(cartella: Path) -> bool:
