@@ -31,6 +31,9 @@ from push_contempt_mcp import (
     seo_varianti_tools,
     text_similarity,
 )
+from push_contempt_mcp import (
+    esporta_catalogo as esporta_catalogo_modulo,
+)
 
 mcp = MCPServer(
     name="push_contempt_mcp",
@@ -842,6 +845,37 @@ def sposta_categoria_prodotti(
     if "errore" in risultato or anteprima:
         return risultato
     return {**risultato, **cache_tools.purga_cache()}
+
+
+@mcp.tool()
+def esporta_catalogo(
+    percorso_cartella: str,
+    anteprima: bool = True,
+    dimensione_immagini: str = "originale",
+    budget_secondi: int = 240,
+) -> dict:
+    """Make (or update) a local backup copy of the WHOLE catalog in a folder on the
+    computer where this server runs: one folder per product inside its main category
+    folder (the same structure scansiona_cartella_prodotti reads), with `descrizione.txt`,
+    `prodotto.json` (SKU, prices, stock, Yoast SEO, ALT, variations, categories, status)
+    and the photos. A product in several categories has a `<name>.collegamento.json` file
+    in the extra ones. Drafts and private products are included, the trash is not. It only
+    READS the site.
+
+    `anteprima=True` (default) writes nothing: it returns how many products are new,
+    changed (`modificati`), moved, unchanged and removed from the site, and how many images
+    (`immagini_da_scaricare`) and MB would be downloaded. Show it and ask the user before
+    `anteprima=False`. `dimensione_immagini`: "originale" (default, the uploaded file) or
+    "max_1600" (no wider than 1600 px).
+
+    The real run stops after `budget_secondi` with `completato: False`: it is a pause, call
+    it again with the same arguments to continue (what is already exported and unchanged is
+    skipped). Products that left the site are moved to `_rimossi dal sito/<date>/`, never
+    deleted. Run it again later to update the copy: only what changed is rewritten.
+    """
+    return esporta_catalogo_modulo.esporta_catalogo(
+        percorso_cartella, anteprima, dimensione_immagini, budget_secondi
+    )
 
 
 @mcp.tool()

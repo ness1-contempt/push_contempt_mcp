@@ -59,6 +59,7 @@ async def test_list_tools():
             "rimuovi_analisi_sito",
             "controlla_somiglianza",
             "analizza_pagine_salvate",
+            "esporta_catalogo",
             "lista_ordini",
             "dettaglio_ordine",
         }
