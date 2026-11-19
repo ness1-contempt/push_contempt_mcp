@@ -13,6 +13,7 @@ def test_le_skill_del_repo_hanno_frontmatter_valido():
         "write-blog-articles",
         "publish-and-organize",
         "shop-checkup",
+        "backup-catalog",
     }
     for cartella in skill:
         testo = (cartella / "SKILL.md").read_text(encoding="utf-8")

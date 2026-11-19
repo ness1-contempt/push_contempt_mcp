@@ -13,6 +13,7 @@ order of the steps and the rules it must not skip. Each folder is one skill (`SK
 | `improve-product-content` | descriptions, outgoing and internal links, image ALT texts, undo |
 | `write-blog-articles` | blog brief, plan approved by the user, AEO/GEO rules, verified facts, drafts only |
 | `publish-and-organize` | publishing drafts, creating and moving categories (preview + explicit yes) |
+| `backup-catalog` | local backup copy of the whole catalog (preview, pause/resume, updates) |
 | `shop-checkup` | stock, sales, catalog health, orders; bulk and single price changes |
 
 **Install** (from the server folder, again after every `git pull`):
