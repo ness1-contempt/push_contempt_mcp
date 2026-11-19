@@ -57,7 +57,7 @@ the WordPress language.
 ## Skills
 
 The [`skills/`](skills/) folder contains Claude Code skills that teach the assistant the
-workflows (products, SEO, competitors, content, blog, publishing and categories, shop overview and prices) with their
+workflows (products, SEO, competitors, content, blog, publishing and categories, local catalog backup, shop overview and prices) with their
 rules. Install them with `uv run push_contempt_mcp_install_skills` (see
 [`skills/README.md`](skills/README.md)).
 
@@ -139,6 +139,13 @@ the server. The server is updated with `git pull`, the plugin by reinstalling th
   root. Same rule: preview with path and address before/after, products involved and warnings
   (WordPress does not create the 301 redirect: the old address stays reachable with the canonical on
   the new one), then the real action only with the `codice_conferma`.
+- `esporta_catalogo` — makes (or updates) a **local backup copy of the whole catalog** in a folder on the
+  computer: one folder per product inside its main category (the same structure `scansiona_cartella_prodotti`
+  reads), with `descrizione.txt`, `prodotto.json` (SKU, prices, stock, Yoast SEO, ALT, variations, categories,
+  status) and the photos; a product in several categories has a `<name>.collegamento.json` file in the others.
+  Read-only on the site. Preview by default (counts and download size); the real run works for
+  `budget_secondi` and can be **paused and resumed** by calling it again; images `originale` or
+  `max_<pixels>`; products that left the site go to `_rimossi dal sito/<date>/`, never deleted.
 
 **Categories: the folder tree**
 - With `percorso_categoria` (e.g. `["Clothing", "T-shirts"]`) the missing categories are created

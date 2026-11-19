@@ -59,7 +59,7 @@ L'interfaccia del plugin segue la lingua di WordPress.
 ## Skill
 
 La cartella [`skills/`](skills/) contiene skill di Claude Code che insegnano all'assistente i
-flussi di lavoro (prodotti, SEO, concorrenti, contenuti, blog, pubblicazione e categorie, panoramica del negozio e prezzi) con
+flussi di lavoro (prodotti, SEO, concorrenti, contenuti, blog, pubblicazione e categorie, backup del catalogo in locale, panoramica del negozio e prezzi) con
 le loro regole. Si installano con `uv run push_contempt_mcp_install_skills` (vedi
 [`skills/README.md`](skills/README.md)).
 
@@ -145,6 +145,14 @@ pagina Releases.
   radice. Stessa regola: anteprima con percorso e indirizzo prima/dopo, prodotti coinvolti e avvisi
   (WordPress non crea il redirect 301: il vecchio indirizzo resta raggiungibile con canonical sul nuovo),
   poi l'azione vera solo con il `codice_conferma`.
+- `esporta_catalogo` — crea (o aggiorna) una **copia di backup in locale di tutto il catalogo** in una
+  cartella del computer: una cartella per prodotto dentro la sua categoria principale (la stessa
+  struttura che legge `scansiona_cartella_prodotti`), con `descrizione.txt`, `prodotto.json` (SKU, prezzi,
+  scorte, SEO Yoast, ALT, varianti, categorie, stato) e le foto; un prodotto in più categorie ha un file
+  `<nome>.collegamento.json` nelle altre. Sul sito legge soltanto. Anteprima di default (conteggi e peso
+  del download); l'esecuzione lavora per `budget_secondi` e si **mette in pausa e riprende** richiamandola;
+  immagini `originale` o `max_<pixel>`; i prodotti spariti dal sito vanno in `_rimossi dal sito/<data>/`,
+  mai cancellati.
 
 **Categorie: l'albero delle cartelle**
 - Con `percorso_categoria` (es. `["Indumenti", "Magliette"]`) le categorie che mancano si creano
