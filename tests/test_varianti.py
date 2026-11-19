@@ -69,3 +69,10 @@ def test_varianti_dal_testo_unisce_riga_e_analisi():
     assert esito["errori"] == []
     assert len(esito["attributi"]) == 2
     assert varianti_dal_testo("varianti: Colore Nero")["errori"]
+
+
+def test_alias_inglesi_della_riga():
+    for parola in ("variants", "Variations", "VARIANTI"):
+        esito = varianti_dal_testo(f"{parola}: Colore: Nero | Taglia: S, M\n")
+        assert esito and not esito["errori"]
+    assert varianti_dal_testo("These variants are great\n") is None

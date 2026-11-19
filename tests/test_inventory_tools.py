@@ -39,9 +39,7 @@ def test_prodotti_sotto_scorta_propaga_errori_http(monkeypatch):
         def raise_for_status(self):
             raise requests.HTTPError("500")
 
-    monkeypatch.setattr(
-        requests, "get", lambda *a, **k: RispostaErrore()
-    )
+    monkeypatch.setattr(requests, "get", lambda *a, **k: RispostaErrore())
     monkeypatch.setenv("WP_SITE_URL", "https://localhost")
     monkeypatch.setenv("WP_APP_USER", "admin")
     monkeypatch.setenv("WP_APP_PASSWORD", "segreto")

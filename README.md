@@ -157,7 +157,7 @@ the server. The server is updated with `git pull`, the plugin by reinstalling th
 
 **Variable products: the two ways**
 - **Precise** (`riga_varianti`): in the product's text file a single line starting with
-  `varianti:` (the keyword is Italian, like the tool names), with the attributes separated by
+  `varianti:` (the keyword is Italian, like the tool names; `variants:` and `variations:` work too), with the attributes separated by
   `|` and the values by commas: `varianti: Color: Black, White | Memory: 256 GB, 512 GB`
   (4 variations). The server reads it without interpreting it (`scansiona_cartella_prodotti`
   returns it already parsed in `varianti`); if it is badly written it gives a clear error.

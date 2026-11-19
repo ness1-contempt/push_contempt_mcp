@@ -57,7 +57,7 @@ There are two ways to give the attributes, exactly one per call:
   starting with `varianti:`), pass `varianti["riga"]` as it is, e.g.
   `Colore: Nero, Bianco | Memoria: 256 GB, 512 GB`. If `varianti["errori"]` is not empty, do not
   guess: show the errors and ask the user to fix the line. The keyword `varianti:` is Italian on
-  purpose; English users write it the same way.
+  purpose; `variants:` and `variations:` are accepted as aliases.
 - **Automatic (`attributi`)**: if there is no such line, work the attributes out of the free text,
   e.g. `{"Color": ["Black", "White"], "Memory": ["256 GB"]}`. This is where mistakes happen, so:
   use only values **literally written** in the text, no "typical" values for the model, no
